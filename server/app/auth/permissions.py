@@ -52,13 +52,16 @@ SYSTEM_PERMISSIONS: dict[GlobalRole, frozenset[SystemPermission]] = {
     GlobalRole.CEO: frozenset(),
 }
 
-# The Super Admin oversees: never records entries, and leaves suppliers, buyers, operators and
-# machines to the Manager (sees them, but does not add or edit).
+# The Super Admin oversees: never records entries, leaves suppliers, buyers, operators and
+# machines to the Manager (sees them, but does not add or edit), and does not approve in the
+# Manager's or Finance's place. Entries reach the Super Admin only when the Manager sends one.
 _OVERSEER_EXCLUDED = frozenset(
     {
         _CP.ENTER_PURCHASE,
         _CP.ENTER_SALES,
         _CP.ENTER_PRODUCTION,
+        _CP.APPROVE_ENTRY,
+        _CP.VERIFY_ENTRY,
         _CP.MANAGE_PARTIES,
         _CP.MANAGE_PLANT,
     }
