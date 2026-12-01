@@ -3,7 +3,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, InvalidError, NotFoundError
+from app.core.errors import ConflictError, InvalidError, NotFoundError, log_db_conflict
 from app.models import Company, Production, Purchase, Sale, User, catalog
 from app.models.catalog import LITRE, defaults_for, unit_of
 from app.schemas.company import CompanyConfig, CompanyCreate, CompanyUpdate
@@ -59,6 +59,7 @@ async def create(
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "duplicate_company")
         raise ConflictError(_DUPLICATE_CODE) from exc
     audit_service.record(
         db,
@@ -109,6 +110,7 @@ async def update(
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "duplicate_company")
         raise ConflictError(_DUPLICATE_CODE) from exc
     audit_service.record(
         db,

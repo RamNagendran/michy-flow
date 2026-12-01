@@ -1,5 +1,16 @@
+import logging
+
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
+
+logger = logging.getLogger("app.errors")
+
+
+def log_db_conflict(exc: IntegrityError, shown_as: str) -> None:
+    """A service turned a database clash into a friendly message. Keep the real reason
+    (constraint and key) in the log, so a wrong guess like 'already used' can be spotted."""
+    logger.warning("Database conflict shown as %r: %s", shown_as, exc.orig)
 
 
 class AppError(Exception):

@@ -104,6 +104,7 @@ async def realtime(websocket: WebSocket) -> None:
         done, _ = await asyncio.wait(tasks, timeout=lifetime, return_when=asyncio.FIRST_COMPLETED)
         code = TOKEN_EXPIRED if not done else 1000
     except Exception:  # noqa: BLE001
+        logger.exception("Realtime connection failed (user %s)", user.id)
         code = 1011
     finally:
         conn.closed = True

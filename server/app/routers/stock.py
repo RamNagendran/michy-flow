@@ -38,7 +38,7 @@ async def summary(
     db: AsyncSession = Depends(get_db),
 ) -> CompanySummary:
     if date_to < date_from:
-        raise AppError("date_to is before date_from")
+        raise AppError("The end date is before the start date")
     if (date_to - date_from).days > _MAX_RANGE_DAYS:
         raise AppError(f"Choose a range of at most {_MAX_RANGE_DAYS} days")
     return await stock_service.company_summary(db, ctx.company.id, date_from, date_to)

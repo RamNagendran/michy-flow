@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -11,6 +12,8 @@ from app.core.config import settings
 from app.models import AuditLog, Company, User
 from app.schemas.audit import AuditLogRead
 from app.schemas.common import Paginated
+
+logger = logging.getLogger(__name__)
 
 
 def client_ip(request: Request | None) -> str | None:
@@ -32,6 +35,10 @@ def record(
 ) -> None:
     """Add an audit row to the current transaction. It is saved by the caller's commit,
     so the log entry and the change it describes succeed or fail together."""
+    # Ids only: details can hold names, amounts and emails, and stay in the audit table.
+    logger.info(
+        "Action %s on %s %s (company %s)", action, entity_type, entity_id or "-", company_id or "-"
+    )
     db.add(
         AuditLog(
             account_id=account_id,

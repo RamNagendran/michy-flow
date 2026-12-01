@@ -15,7 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import CompanyPermission as P
 from app.auth.permissions import visible_entry_types
-from app.core.errors import ConflictError, ForbiddenError, InvalidError, NotFoundError
+from app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    InvalidError,
+    NotFoundError,
+    log_db_conflict,
+)
 from app.models import (
     Party,
     Production,
@@ -281,6 +287,7 @@ async def _flush(db: AsyncSession, kind: Kind) -> None:
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "duplicate_entry")
         raise ConflictError(kind.duplicate_message, code="duplicate_entry") from exc
 
 

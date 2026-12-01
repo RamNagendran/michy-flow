@@ -1,5 +1,6 @@
 """People management for the Super Admin: create, edit, change access, reset passwords."""
 
+import logging
 import secrets
 import string
 
@@ -8,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError, log_db_conflict
 from app.core.security import hash_password
 from app.models import CompanyMembership, User
 from app.models.enums import GlobalRole
@@ -19,6 +20,8 @@ from app.services.auth_service import email_in_use, normalize_email
 # No look-alike characters (0/O, 1/l/I), so a password read out over the phone is typed right.
 _PASSWORD_ALPHABET = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
 _PASSWORD_LENGTH = 14
+
+logger = logging.getLogger(__name__)
 
 
 def generate_temporary_password() -> str:
@@ -42,7 +45,11 @@ async def get_in_account(db: AsyncSession, account_id: int, user_id: int) -> Use
 async def _check_companies(db: AsyncSession, account_id: int, items: list[MembershipInput]) -> None:
     wanted = {m.company_id for m in items}
     if missing := wanted - await company_service.ids_in_account(db, account_id, wanted):
-        raise AppError(f"Unknown company id(s): {sorted(missing)}", code="unknown_company")
+        logger.warning("Membership asks for companies outside the account: %s", sorted(missing))
+        raise AppError(
+            "One of the chosen companies was not found. Please refresh and try again.",
+            code="unknown_company",
+        )
 
 
 async def _other_active_super_admins(db: AsyncSession, user: User) -> int:
@@ -149,6 +156,7 @@ async def create(
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "duplicate_user")
         raise ConflictError("A user with this email already exists") from exc
     await otp_service.consume(db, email)
     audit_service.record(
