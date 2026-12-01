@@ -27,7 +27,7 @@ def clean(value: str | None) -> str | None:
 
 
 def tidy(value: str | None) -> str | None:
-    """A GST number typed on an entry: upper-cased, spaces removed, no format check. Empty means none."""
+    """A GST number typed on an entry: upper case, no spaces, no format check. Empty is none."""
     if value is None or not value.strip():
         return None
     return re.sub(r"\s+", "", value).upper()

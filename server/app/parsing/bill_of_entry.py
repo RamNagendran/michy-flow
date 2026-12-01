@@ -1,8 +1,9 @@
 """Read an import's Bill of Entry (Indian Customs, ICEGATE print) with plain rules.
 
 It is laid out nothing like a GST bill: the supplier is overseas and has no GST number, the
-price is in the invoice's currency, and Customs prints the exchange rate it used. Quantities in
-tonnes are turned into kg, and the price per tonne into a price per kg.
+price is in the invoice's currency, and Customs prints the exchange rate it used. The weight is
+the gross weight (G.WT, kg) and the purchase amount the total assessable value (TOT.ASS VAL, ₹);
+the item line's quantity in tonnes is the fallback weight.
 """
 
 import re
@@ -27,6 +28,11 @@ _ITEM = re.compile(
 )
 _TONNES = {"MTS", "MT", "TNE", "TON", "TONS"}
 _CONTAINER = re.compile(r"\b([A-Z]{4}\d{7})\b")
+# "PKG 3 G.WT (KGS) 83140": the gross weight in kg.
+_GROSS = re.compile(r"G\.?\s*WT\s*\(?\s*KGS?\s*\)?\s*(\d[\d,]*(?:\.\d+)?)", re.I)
+_ASSESSABLE = re.compile(r"TOT\.?\s*ASS\.?\s*VAL", re.I)
+_MAWB = re.compile(r"MAWB\s*NO", re.I)
+_DATE = re.compile(r"^\d{1,2}[/-](?:\d{1,2}|[A-Z]{3})[/-]\d{2,4}$", re.I)
 _SUPPLIER_LABELS = [
     re.compile(r"supplier\s*name", re.I),
     re.compile(r"third\s*party\s*name", re.I),
@@ -50,6 +56,44 @@ def _supplier(lines: list[str]) -> str | None:
             name = _STRAY.sub("", lines[i + 1]).strip()
             if name and not _FIELD_LABEL.match(name) and re.search(r"[A-Za-z]{3}", name):
                 return name
+    return None
+
+
+def _gross_weight(lines: list[str]) -> Decimal | None:
+    """G.WT (KGS) in the header, else the last figure under "10.PKG 11.GW"."""
+    for line in lines:
+        if (m := _GROSS.search(line)) and (kg := to_decimal(m.group(1))):
+            return kg
+    for i, line in enumerate(lines[:-1]):
+        if re.search(r"\bPKG\s+11\.\s*GW\b", line, re.I):
+            values = [to_decimal(v) for v in lines[i + 1].split()]
+            if len(values) >= 2 and values[-1]:
+                return values[-1]
+    return None
+
+
+def _assessable_value(lines: list[str]) -> Decimal | None:
+    """The last figure under "18.TOT.ASS VAL" in the duty summary: it ends that row."""
+    for i, line in enumerate(lines[:-1]):
+        if _ASSESSABLE.search(line):
+            values = [to_decimal(v) for v in lines[i + 1].split()]
+            if values and values[-1]:
+                return values[-1]
+    return None
+
+
+def _mawb(lines: list[str]) -> str | None:
+    """Under "6.MAWB NO", the row "IGM no, IGM date, [inward date, gateway IGM no and date],
+    MAWB no, MAWB date": the number just before the last date, after the IGM date."""
+    for i, line in enumerate(lines[:-1]):
+        if not _MAWB.search(line):
+            continue
+        tokens = lines[i + 1].split()
+        dates = [j for j, tok in enumerate(tokens) if _DATE.match(tok)]
+        if len(dates) >= 2 and dates[-1] - 1 > dates[0]:
+            candidate = tokens[dates[-1] - 1]
+            if len(candidate) >= 4 and re.fullmatch(r"[A-Z0-9/\-]+", candidate, re.I):
+                return candidate.upper()
     return None
 
 
@@ -103,12 +147,25 @@ def parse_bill_of_entry(lines: list[str], conf: list[float]) -> ParsedBill:
         bill.party_name = Found(name, 60, "label")
     if (duty := _duty(lines)) is not None:
         bill.customs_duty = Found(duty, 80, "label")
-    if bill.foreign_rate and bill.fx_rate:
-        rupees = (bill.foreign_rate.value * bill.fx_rate.value).quantize(Decimal("0.0001"))
-        bill.rate = Found(rupees, min(bill.foreign_rate.confidence, 90), "arithmetic")
+    if (gross := _gross_weight(lines)) is not None:
+        # Sure when it agrees with the item line's quantity.
+        agrees = bill.qty is not None and abs(bill.qty.value - gross) <= 1
+        bill.qty = Found(gross.quantize(Decimal("0.001")), 92 if agrees else 85, "label")
+        bill.unit = "kg"
+        if bill.unit_on_bill is None:
+            bill.unit_on_bill = "KG"
+    if (value := _assessable_value(lines)) is not None:
+        bill.assessable_value = Found(value, 88, "label")
+    if mawb := _mawb(lines):
+        bill.mawb_no = Found(mawb, 85, "label")
+    if bill.assessable_value and bill.qty and bill.qty.value > 0:
+        rupees = (bill.assessable_value.value / bill.qty.value).quantize(Decimal("0.0001"))
+        bill.rate = Found(rupees, min(bill.qty.confidence, 88), "arithmetic")
     for missing, label in (
-        (bill.fx_rate, "exchange rate"),
-        (bill.qty, "quantity"),
+        (bill.qty, "gross weight"),
+        (bill.assessable_value, "total assessable value"),
+        (bill.foreign_amount, "invoice amount"),
+        (bill.mawb_no, "MAWB number"),
         (bill.be_no, "Bill of Entry number"),
     ):
         if missing is None:

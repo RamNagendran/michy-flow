@@ -71,12 +71,12 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
   const grade: Grade = Form.useWatch('grade', form) ?? 'A'
   const origin = Form.useWatch('origin', form)
   const isImport = isPurchase && origin === 'import'
-  const foreignRate = Form.useWatch('foreignRate', form)
-  const fxRate = Form.useWatch('fxRate', form)
+  const foreignAmount = Form.useWatch('foreignAmount', form)
+  const assessableValue = Form.useWatch('assessableValue', form)
   const currency = Form.useWatch('currency', form)
   const customsDuty = Form.useWatch('customsDuty', form)
-  // An import's ₹ rate comes from its foreign rate and the exchange rate.
-  const inrRate = isImport ? rupeeRate({ foreignRate, fxRate }) : rate
+  // An import's ₹ rate is its total assessable value over the weight.
+  const inrRate = isImport ? rupeeRate(assessableValue, qty) : rate
   const company = companies.find((c) => c.id === companyId)
   const parties = useParties(companyId, isPurchase ? 'supplier' : 'buyer')
   // A purchase-only operator has no access to stock figures; the form then skips the stock preview.
@@ -128,7 +128,7 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
             date: v.date.format('YYYY-MM-DD'),
             item: v.item,
             qty: v.qty,
-            rate: isImport ? rupeeRate(v) : v.rate,
+            rate: isImport ? rupeeRate(v.assessableValue, v.qty) : v.rate,
             companyId: v.companyId,
             billCompanyGstin: normaliseGstin(v.billCompanyGstin),
             billPartyGstin: isImport ? null : normaliseGstin(v.billPartyGstin),
@@ -254,8 +254,9 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
           </Form.Item>
           <div className="grid grid-2" style={{ columnGap: 16, rowGap: 0 }}>
             <Form.Item
-              label="Quantity"
+              label={isImport ? 'Gross weight (kg)' : 'Quantity'}
               name="qty"
+              tooltip={isImport ? '"G.WT (KGS)" at the top of the Bill of Entry.' : undefined}
               rules={[{ required: true, type: 'number', min: 0.001, message: 'Enter the weight in kg' }]}
               validateStatus={over ? 'error' : undefined}
               help={over ? `Only ${formatQty(available!, unit)} available` : undefined}
@@ -269,7 +270,7 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
               </Form.Item>
             )}
           </div>
-          {isImport && <ImportPriceFields unit={unit} />}
+          {isImport && <ImportPriceFields />}
         </div>
 
         <div className="form-actions">
@@ -295,9 +296,9 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
         </div>
         {isImport && (
           <div className="summary-line">
-            <span className="muted">Bill value</span>
+            <span className="muted">Invoice amount</span>
             <b className="num">
-              {currency ?? ''} {(qty * (foreignRate ?? 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {currency ?? ''} {(foreignAmount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </b>
           </div>
         )}
@@ -307,7 +308,7 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
         </div>
         <div className="summary-line" style={{ fontSize: 17 }}>
           <span className="strong">{isPurchase ? 'Purchase cost' : 'Sale value'}</span>
-          <b className="num strong">{formatINR(isImport ? qty * (foreignRate ?? 0) * (fxRate ?? 0) : qty * rate)}</b>
+          <b className="num strong">{formatINR(isImport ? (assessableValue ?? 0) : qty * rate)}</b>
         </div>
         {isImport && !!customsDuty && (
           <div className="summary-line">

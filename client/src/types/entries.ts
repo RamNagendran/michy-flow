@@ -160,7 +160,7 @@ export interface EntryDetail {
   invoice_no: string | null
   /** Purchases: vehicles the goods came in. */
   vehicle_nos: string[]
-  /** Purchases: an import is priced in its currency; rate and amount are in ₹ at fx_rate. */
+  /** Purchases: an import's amount is its total assessable value in ₹; foreign_amount is the invoice value in `currency`. */
   origin: PurchaseOrigin
   currency: string
   fx_rate: number | null
@@ -170,6 +170,7 @@ export interface EntryDetail {
   customs_duty: number | null
   be_no: string | null
   be_date: string | null
+  mawb_no: string | null
   source: EntrySource
   document_id: number | null
   /** Purchase: notes raised on this bill, notes this bill took off, and the supplier's other open notes. */
@@ -201,16 +202,20 @@ export interface EntryDetail {
 
 export type PurchaseOrigin = 'domestic' | 'import'
 
-/** An import's price in its own currency, and the Bill of Entry. */
+/** An import, as on its Bill of Entry. */
 export interface ImportFields {
   origin: 'import'
   currency: string
-  foreign_rate: number
-  /** ₹ for one unit of the currency. */
-  fx_rate: number
+  /** INV. AMT, in `currency`. */
+  foreign_amount: number
+  /** TOT.ASS VAL in ₹: the purchase amount. */
+  assessable_value: number
+  /** ₹ for one unit of the currency. For reference only. */
+  fx_rate: number | null
   customs_duty: number | null
   be_no: string
   be_date: string | null
+  mawb_no: string
 }
 
 interface EntryBody {
@@ -223,7 +228,7 @@ export interface PurchaseBody extends EntryBody {
   grade: Grade
   material: string
   qty: number
-  /** ₹ per unit. Left out on an import: the server works it out from the foreign rate. */
+  /** ₹ per unit. Left out on an import: the server works it out from the assessable value. */
   rate: number | null
   invoice_no: string
   source?: EntrySource
@@ -233,11 +238,13 @@ export interface PurchaseBody extends EntryBody {
   bill_party_gstin?: string | null
   origin?: PurchaseOrigin
   currency?: string
-  foreign_rate?: number | null
+  foreign_amount?: number | null
+  assessable_value?: number | null
   fx_rate?: number | null
   customs_duty?: number | null
   be_no?: string | null
   be_date?: string | null
+  mawb_no?: string | null
   /** The supplier's open debit notes settled on this bill (new purchases only). */
   debit_note_ids?: number[]
   /** Vehicles the goods came in, for the record only. */

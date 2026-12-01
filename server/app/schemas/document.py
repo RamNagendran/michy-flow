@@ -40,7 +40,10 @@ class ParsedBillRead(BaseModel):
     customs_duty: ParsedValue | None = None
     be_no: ParsedValue | None = None
     be_date: ParsedValue | None = None
+    assessable_value: ParsedValue | None = None
+    mawb_no: ParsedValue | None = None
     containers: list[str] = []
+    vehicle_nos: list[str] = []
     warnings: list[str] = []
 
 

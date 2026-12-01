@@ -46,8 +46,13 @@ export interface ParsedBill {
   customs_duty: ParsedValue<number> | null
   be_no: ParsedValue<string> | null
   be_date: ParsedValue<string> | null
+  /** TOT.ASS VAL in ₹: the purchase amount of an import. */
+  assessable_value: ParsedValue<number> | null
+  mawb_no: ParsedValue<string> | null
   /** Container numbers on a Bill of Entry. */
   containers: string[]
+  /** Vehicle numbers on a GST bill or e-way bill. */
+  vehicle_nos: string[]
   warnings: string[]
 }
 

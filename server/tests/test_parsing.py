@@ -60,6 +60,19 @@ def test_fields_from_a_typical_purchase_bill() -> None:
     assert bill.warnings == []
 
 
+def test_vehicle_numbers_next_to_a_vehicle_label() -> None:
+    lines = [
+        "Tot.Taxable Amt : 1,79,725.00 Other Amt : 0.50 Total Inv Amt : 2,12,076.00",
+        "5. Vehicle Details",
+        "Vehicle No. : TN18CZ7996 From : THERVOY KANDIGAI CEWB No. :",
+        "Lorry No.",
+        "tn 22 k 5678",
+        "Ref TN09BC4321",  # looks like one, but no vehicle label
+    ]
+    bill = parse_lines(lines, [1.0] * len(lines), "purchase", None)
+    assert bill.vehicle_nos == ["TN18CZ7996", "TN22K5678"]
+
+
 def test_sale_bill_picks_the_buyer_not_us() -> None:
     lines = [
         "Michy Rubbers",

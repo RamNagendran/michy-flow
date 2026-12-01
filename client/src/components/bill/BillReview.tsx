@@ -94,8 +94,9 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
   // A customs Bill of Entry: priced in its currency, from an overseas supplier.
   const isImport = isPurchase && p.origin === 'import'
   const [importForm] = Form.useForm<ImportValues>()
-  const foreignRate: number | undefined = Form.useWatch('foreignRate', importForm)
-  const fxRate: number | undefined = Form.useWatch('fxRate', importForm)
+  const foreignAmount: number | undefined = Form.useWatch('foreignAmount', importForm)
+  const assessableValue: number | undefined = Form.useWatch('assessableValue', importForm)
+  const mawbNo: string | undefined = Form.useWatch('mawbNo', importForm)
   const importCurrency: string | undefined = Form.useWatch('currency', importForm)
   const beNo: string | undefined = Form.useWatch('beNo', importForm)
   const access = useAccess()
@@ -113,8 +114,8 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
     setNotesOff([])
   }
   const [invoiceNo, setInvoiceNo] = useState(p.invoice_no?.value ?? '')
-  // A Bill of Entry lists the containers the goods came in.
-  const [vehicleNos, setVehicleNos] = useState<string[]>(p.containers ?? [])
+  // A Bill of Entry lists the containers the goods came in; a GST bill its vehicle numbers.
+  const [vehicleNos, setVehicleNos] = useState<string[]>(() => [...(p.containers ?? []), ...(p.vehicle_nos ?? [])])
   // GST numbers on the bill: as read, or as corrected by the person.
   const [billOurs, setBillOurs] = useState(doc.company_gstin_on_bill ?? '')
   const [billTheirs, setBillTheirs] = useState(doc.party_gstin_on_bill ?? '')
@@ -131,7 +132,7 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
   }
   const [qty, setQty] = useState(p.qty?.value ?? 0)
   const [rateTyped, setRate] = useState(p.rate?.value ?? 0)
-  const rate = isImport ? rupeeRate({ foreignRate, fxRate }) : rateTyped
+  const rate = isImport ? rupeeRate(assessableValue, qty) : rateTyped
   const itemUnit = item ? unitOf(item) : (p.unit ?? 'kg')
   const [verified, setVerified] = useState<Record<VerifyKey, boolean>>({ party: false, qty: false, rate: false })
   const tick = (k: VerifyKey) => ({ checked: verified[k], onChange: (v: boolean) => setVerified((s) => ({ ...s, [k]: v })) })
@@ -140,11 +141,11 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
   const line = company && item ? stocks.byCompany.get(company.id)?.[stockSection(doc.kind, grade)].find((l) => l.item === item) : undefined
   const available = line?.provisional.balance ?? null
   const gstOnBill = { company_gstin_on_bill: normaliseGstin(billOurs) || null, party_gstin_on_bill: normaliseGstin(billTheirs) || null }
-  const checks = billChecks(p, { party, qty, unit: itemUnit, rate, date, available, isPurchase, company, gstOnBill, foreignRate: isImport ? (foreignRate ?? 0) : undefined })
+  const checks = billChecks(p, { party, qty, unit: itemUnit, rate, date, available, isPurchase, company, gstOnBill })
   const blocking = checks.filter((c) => !c.ok && BLOCKING.has(c.key))
   const warnings = checks.filter((c) => !c.ok && !BLOCKING.has(c.key))
   const verifiedCount = Object.values(verified).filter(Boolean).length
-  const importDone = !isImport || (!!foreignRate && !!fxRate && !!importCurrency && !!beNo?.trim())
+  const importDone = !isImport || (!!foreignAmount && !!assessableValue && !!importCurrency && !!beNo?.trim() && !!mawbNo?.trim())
   const complete = !!partyId && !!invoiceNo.trim() && !!item && qty > 0 && rate >= 0 && (!isPurchase || vehicleNos.length > 0) && importDone
   const ready = complete && blocking.length === 0 && verifiedCount === 3 && !doc.duplicate_of
   const progress = Math.round(((checks.length - blocking.length) / checks.length) * 50 + (verifiedCount / 3) * 50)
@@ -291,7 +292,7 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
               />
             </XField>
             <div className="grid grid-2" style={{ gap: 12 }}>
-              <XField label={`Quantity (${unitWord(itemUnit)})`} read={p.qty} note={converted && p.qty_on_bill ? `Bill says ${p.qty_on_bill.value} ${billUnitWord(p.unit_on_bill)} → changed to ${unitWord(itemUnit)}` : undefined} verify={tick('qty')}>
+              <XField label={isImport ? 'Gross weight (kg)' : `Quantity (${unitWord(itemUnit)})`} read={p.qty} note={isImport ? '"G.WT (KGS)" on the Bill of Entry' : converted && p.qty_on_bill ? `Bill says ${p.qty_on_bill.value} ${billUnitWord(p.unit_on_bill)} → changed to ${unitWord(itemUnit)}` : undefined} verify={tick('qty')}>
                 <InputNumber<number> value={qty} onChange={(v) => setQty(v ?? 0)} style={{ width: '100%' }} {...qtyInputProps(itemUnit)} />
               </XField>
               <XField
@@ -299,7 +300,7 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                 read={p.rate}
                 note={
                   isImport
-                    ? 'Worked out: rate in the bill currency × exchange rate (below)'
+                    ? 'Worked out: total assessable value (below) ÷ weight'
                     : converted && p.rate_on_bill
                       ? `Bill says ₹${p.rate_on_bill.value.toLocaleString('en-IN')} per ${p.unit_on_bill === 'MT' ? 'tonne' : p.unit_on_bill === 'KL' ? 'kilolitre' : oneUnit}`
                       : undefined
@@ -315,19 +316,21 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                 layout="vertical"
                 initialValues={{
                   currency: p.currency ?? undefined,
-                  foreignRate: p.foreign_rate?.value,
-                  fxRate: p.fx_rate?.value,
+                  foreignAmount: p.foreign_amount?.value,
+                  assessableValue: p.assessable_value?.value,
+                  fxRate: p.fx_rate?.value ?? null,
+                  mawbNo: p.mawb_no?.value ?? '',
                   customsDuty: p.customs_duty?.value ?? null,
                   beNo: p.be_no?.value ?? '',
                   beDate: p.be_date ? dayjs(p.be_date.value) : null,
                 }}
               >
-                <ImportPriceFields unit={itemUnit} rateFromBill={!!p.fx_rate} />
+                <ImportPriceFields rateFromBill={!!p.fx_rate} />
               </Form>
             )}
             <div className="summary-line" style={{ background: '#f7f8fa', borderRadius: 10, padding: '10px 14px' }}>
               <span className="muted">Amount{item ? ` · ${itemName(item)}` : ''}</span>
-              <b className="num">{formatINR(qty * rate, true)}</b>
+              <b className="num">{formatINR(isImport ? (assessableValue ?? 0) : qty * rate, true)}</b>
             </div>
           </div>
         </div>

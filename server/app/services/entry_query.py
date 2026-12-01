@@ -367,5 +367,6 @@ def _import_fields(entry: Purchase) -> dict:
             "customs_duty",
             "be_no",
             "be_date",
+            "mawb_no",
         )
     }

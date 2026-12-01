@@ -14,6 +14,7 @@ from typing import Any
 from app.core.clock import today
 from app.parsing.numbers import gstins_in, numbers_in
 from app.parsing.qr import EInvoice
+from app.parsing.vehicles import vehicle_numbers
 
 # ---------------------------------------------------------------------------
 # Result
@@ -61,7 +62,11 @@ class ParsedBill:
     customs_duty: Found | None = None
     be_no: Found | None = None
     be_date: Found | None = None
+    assessable_value: Found | None = None  # TOT.ASS VAL, in rupees: the purchase amount
+    mawb_no: Found | None = None
     containers: list[str] = field(default_factory=list)
+    # Vehicle numbers on a GST bill or e-way bill (see parsing/vehicles.py).
+    vehicle_nos: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -505,6 +510,7 @@ def parse_lines(lines: list[str], conf: list[float], kind: str, qr: EInvoice | N
     _invoice(bill, lines, conf, qr)
     _goods(bill, lines, conf, kind, qr)
     _money(bill, lines, conf, qr)
+    bill.vehicle_nos = vehicle_numbers(lines)
     if not lines:
         bill.warnings.append("No text could be read from this file")
     return bill

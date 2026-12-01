@@ -42,14 +42,15 @@ function stepMeta(step: Step, e: EntryDetail): StepMeta {
   return { ...actionMeta.escalate, label: `Escalate to ${to}`, prompt: `What is wrong? The ${to} is told at once. You can talk in the comments. Approve when you agree.` }
 }
 
-/** An import's price in its own currency, the exchange rate used, duty and Bill of Entry. */
+/** An import's Bill of Entry figures: invoice amount, exchange rate, duty, MAWB and Bill of Entry. */
 const importRows = (e: EntryDetail): [string, string][] => {
   const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return [
     ['Purchase type', 'Import'],
-    ['Rate on the bill', `${e.currency} ${e.foreign_rate ?? '—'} per ${e.unit === 'L' ? 'litre' : 'kg'}`],
-    ['Bill value', `${e.currency} ${money(e.foreign_amount ?? 0)}`],
-    ['Exchange rate used', `₹${e.fx_rate ?? '—'} per 1 ${e.currency}`],
+    ['Invoice amount', `${e.currency} ${money(e.foreign_amount ?? 0)}`],
+    ...(e.amount !== null ? ([['Total assessable value', formatINR(e.amount)]] as [string, string][]) : []),
+    ...(e.fx_rate !== null ? ([['Exchange rate', `₹${e.fx_rate} per 1 ${e.currency}`]] as [string, string][]) : []),
+    ...(e.mawb_no ? ([['MAWB no.', e.mawb_no]] as [string, string][]) : []),
     ...(e.customs_duty !== null ? ([['Customs duty (kept apart)', formatINR(e.customs_duty)]] as [string, string][]) : []),
     ['Bill of Entry', `${e.be_no ?? '—'}${e.be_date ? ` · ${formatDate(e.be_date)}` : ''}`],
   ]

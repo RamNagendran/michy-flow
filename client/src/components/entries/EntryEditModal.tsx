@@ -95,8 +95,11 @@ export default function EntryEditModal({ entry, onClose }: { entry: EntryDetail;
     comment: '',
     ...(isImport && {
       currency: entry.currency,
-      foreignRate: entry.foreign_rate ?? undefined,
-      fxRate: entry.fx_rate ?? undefined,
+      // Imports saved before these were asked show them worked out from what was saved.
+      foreignAmount: entry.foreign_amount ?? undefined,
+      assessableValue: entry.amount ?? undefined,
+      fxRate: entry.fx_rate,
+      mawbNo: entry.mawb_no ?? '',
       customsDuty: entry.customs_duty,
       beNo: entry.be_no ?? '',
       beDate: entry.be_date ? dayjs(entry.be_date) : null,
@@ -200,7 +203,7 @@ export default function EntryEditModal({ entry, onClose }: { entry: EntryDetail;
             )
           )}
         </div>
-        {isImport && <ImportPriceFields unit={unit} />}
+        {isImport && <ImportPriceFields />}
         {isProduction && (
           <Form.Item label="Machine" name="machine_id" rules={[{ required: true, message: 'Choose the machine' }]}>
             <Select

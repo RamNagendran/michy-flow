@@ -1,13 +1,11 @@
-"""Import purchases: overseas suppliers, a foreign price turned into rupees, the Bill of Entry."""
+"""Import purchases: overseas suppliers, the Bill of Entry's invoice and assessable values."""
 
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
 
 from app.parsing.bill_of_entry import is_bill_of_entry, parse_bill_of_entry
-from app.services import fx_service
 from tests.conftest import bearer
 from tests.entry_helpers import TODAY, Team, approve_new, stock_of, team
 
@@ -28,11 +26,13 @@ def _import_body(t: Team, supplier: int, **extra: object) -> dict:
         "currency": "usd",
         "material": "truck",
         "qty": "83140",
-        "foreign_rate": "0.105",
+        "foreign_amount": "8729.70",
+        "assessable_value": "830706",
         "fx_rate": "94.1",
         "customs_duty": "137482",
         "be_no": "5189281",
         "be_date": TODAY,
+        "mawb_no": "279182145",
         "invoice_no": "INV26-0183",
         "vehicle_nos": ["CAIU8369229", "MRKU5689025"],
         "bill_company_gstin": t.company["gstin"],
@@ -51,7 +51,7 @@ async def test_only_overseas_suppliers_go_without_a_gst_number(client: AsyncClie
         assert res.status_code == 422, body
 
 
-async def test_an_import_is_priced_in_rupees_at_the_exchange_rate(client: AsyncClient) -> None:
+async def test_an_import_costs_its_assessable_value(client: AsyncClient) -> None:
     t = await team(client)
     supplier = await _overseas(client, t)
     res = await client.post(
@@ -61,11 +61,13 @@ async def test_an_import_is_priced_in_rupees_at_the_exchange_rate(client: AsyncC
     await approve_new(client, t, res)
     entry = res.json()
     assert entry["origin"] == "import" and entry["currency"] == "USD"
-    assert entry["rate"] == pytest.approx(9.8805)  # 0.105 × 94.1
+    assert entry["amount"] == pytest.approx(830706)  # TOT.ASS VAL, as printed
+    assert entry["rate"] == pytest.approx(9.9917)  # 830,706 ÷ 83,140 kg
     assert entry["foreign_amount"] == pytest.approx(8729.70)
-    assert entry["amount"] == pytest.approx(821464.77)  # 8,729.70 × 94.1
+    assert entry["foreign_rate"] == pytest.approx(0.105)  # 8,729.70 ÷ 83,140 kg
     assert entry["customs_duty"] == pytest.approx(137482)
-    assert entry["be_no"] == "5189281"
+    assert entry["be_no"] == "5189281" and entry["mawb_no"] == "279182145"
+    assert entry["vehicle_nos"] == ["CAIU8369229", "MRKU5689025"]
     # Goes into Grade A raw material like any purchase.
     assert (await stock_of(client, t, "truck"))["provisional"]["balance"] == 83140
 
@@ -82,15 +84,19 @@ async def test_import_and_supplier_must_agree(client: AsyncClient) -> None:
     assert res.status_code == 422 and res.json()["code"] == "wrong_origin"
 
 
-async def test_an_import_needs_its_rates_and_bill_of_entry(client: AsyncClient) -> None:
+async def test_an_import_needs_its_bill_of_entry_figures(client: AsyncClient) -> None:
     t = await team(client)
     supplier = await _overseas(client, t)
-    for missing in ("fx_rate", "foreign_rate", "be_no"):
+    for missing in ("foreign_amount", "assessable_value", "be_no", "mawb_no"):
         body = _import_body(t, supplier)
         body.pop(missing)
         res = await client.post(t.url("/purchases"), json=body, headers=bearer(t.clerk))
         assert res.status_code == 422, missing
-    inr = _import_body(t, supplier, currency="INR")
+    # The exchange rate is only for reference.
+    no_rate = _import_body(t, supplier, fx_rate=None)
+    res = await client.post(t.url("/purchases"), json=no_rate, headers=bearer(t.clerk))
+    assert res.status_code == 201, res.text
+    inr = _import_body(t, supplier, currency="INR", invoice_no="X-2")
     assert (
         await client.post(t.url("/purchases"), json=inr, headers=bearer(t.clerk))
     ).status_code == 422
@@ -104,38 +110,18 @@ async def test_our_gst_number_is_still_checked_on_an_import(client: AsyncClient)
     assert res.status_code == 400 and res.json()["code"] == "gstin_mismatch"
 
 
-async def test_live_rate(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    t = await team(client)
-    calls: list[str] = []
-
-    async def fake(currency: str) -> tuple[Decimal, datetime]:
-        calls.append(currency)
-        return Decimal("94.0512"), datetime(2026, 11, 26, tzinfo=UTC)
-
-    monkeypatch.setattr(fx_service, "_fetch", fake)
-    monkeypatch.setattr(fx_service, "_cache", {})
-    for _ in range(2):
-        res = await client.get("/fx-rates/usd", headers=bearer(t.clerk))
-        assert res.status_code == 200, res.text
-        assert res.json()["currency"] == "USD" and Decimal(res.json()["rate"]) == Decimal("94.0512")
-    assert calls == ["USD"]  # kept for an hour
-
-    async def down(currency: str) -> tuple[Decimal, datetime]:
-        raise ValueError("no rate")
-
-    monkeypatch.setattr(fx_service, "_fetch", down)
-    res = await client.get("/fx-rates/eur", headers=bearer(t.clerk))
-    assert res.status_code == 503 and res.json()["code"] == "fx_unavailable"
-
-
 # Lines as the text layer of an ICEGATE Bill of Entry gives them (trimmed).
 _BOE_LINES = [
     "Port Code BE No BE Date BE Type",
     "INMAA1 5189281 20/11/2026 H",
     "GSTIN/TYPE 33AEPPM7308L3Z1/G",
     "BILL OF ENTRY FOR HOME CONSUMPTION PKG 3 G.WT (KGS) 83140 BE0201120261433",
+    "1.BCD 2.ACD 3.SWS 4.NCCD 5.ADD O6.CVD 7.IGST 8.G.CESS 18.TOT.ASS VAL",
+    "83070.6 0 8307.1 0 0 46104 0 830706",
     "9.SG 10.SAED 11.GSIA 12.TTA 13.HEALTH 14.TOTAL DUTY 15.INT 16.PNLTY 17.FINE 19.TOT. AMOUNT",
     "137482 0 0 0 137482",
+    "1.IGM NO 2.IGM DATE 3.INW DATE 4.GIGMNO 5.GIGMDT 6.MAWB NO 7.DATE 8.HAWB NO 9.DATE",
+    "1221893 13/11/2026 0 279182145 04/10/2026",
     "1.WBE NO. 2.DATE 3.WBE SITE 4.WH CODE 1.S.NO 2.INVOICE NO 3.INV. AMT 4.CUR",
     "E 1 INV26-0183 8729.7 USD",
     "Submission 20-NOV-26 S14:31 INR=INR",
@@ -159,9 +145,10 @@ def test_bill_of_entry_is_read() -> None:
     assert bill.be_no.value == "5189281" and str(bill.be_date.value) == "2026-11-20"
     assert bill.invoice_no.value == "INV26-0183" and str(bill.invoice_date.value) == "2026-10-04"
     assert bill.fx_rate.value == Decimal("94.1")
-    assert bill.qty.value == Decimal("83140") and bill.unit_on_bill == "MT"
-    assert bill.foreign_rate.value == Decimal("0.105")  # $105 a tonne
-    assert bill.rate.value == Decimal("9.8805")
+    assert bill.qty.value == Decimal("83140") and bill.qty.source == "label"  # G.WT
+    assert bill.assessable_value.value == Decimal("830706")
+    assert bill.rate.value == Decimal("9.9917")  # 830,706 ÷ 83,140 kg
+    assert bill.mawb_no.value == "279182145"
     assert bill.foreign_amount.value == Decimal("8729.7")
     assert bill.customs_duty.value == Decimal("137482")
     assert bill.buyer_gstin.value == "33AEPPM7308L3Z1" and bill.seller_gstin is None

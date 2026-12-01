@@ -183,9 +183,9 @@ async def _fields(
 
 
 def _purchase_fields(data: PurchaseInput, supplier: Party) -> dict[str, Any]:
-    """Vehicles, and for an import its currency figures. Imports come from overseas suppliers
-    and only from them. An import's rupee amount is worked out from the foreign amount at the
-    exchange rate, so it is not off by the rounding of the rupee rate."""
+    """Vehicles, and for an import its Bill of Entry figures. Imports come from overseas
+    suppliers and only from them. An import's rupee amount is the assessable value as printed,
+    not the rate times the weight, so it is not off by the rounding of the rate."""
     is_import = data.origin == PurchaseOrigin.IMPORT
     if is_import and not supplier.overseas:
         raise InvalidError(
@@ -202,16 +202,17 @@ def _purchase_fields(data: PurchaseInput, supplier: Party) -> dict[str, Any]:
         "origin": data.origin,
         "currency": data.currency,
         "fx_rate": data.fx_rate,
-        "foreign_rate": data.foreign_rate,
-        "foreign_amount": None,
+        "foreign_rate": None,
+        "foreign_amount": data.foreign_amount,
         "customs_duty": data.customs_duty,
         "be_no": data.be_no,
         "be_date": data.be_date,
+        "mawb_no": data.mawb_no,
     }
     if is_import:
-        assert data.foreign_rate is not None and data.fx_rate is not None
-        fields["foreign_amount"] = _money(data.qty, data.foreign_rate)
-        fields["amount"] = _money(data.qty * data.foreign_rate, data.fx_rate)
+        assert data.foreign_amount is not None and data.assessable_value is not None
+        fields["foreign_rate"] = (data.foreign_amount / data.qty).quantize(Decimal("0.000001"))
+        fields["amount"] = data.assessable_value
     return fields
 
 

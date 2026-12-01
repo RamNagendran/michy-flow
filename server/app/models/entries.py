@@ -103,8 +103,9 @@ class Purchase(WorkflowMixin, Base):
     source: Mapped[str] = mapped_column(String(10), default=EntrySource.MANUAL)
     # The uploaded bill this was read from, if any.
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
-    # An import is priced in the supplier's currency. `rate` and `amount` are always in rupees,
-    # worked out at `fx_rate` (rupees for one unit of the currency), which is kept as used.
+    # An import: `amount` is the total assessable value in rupees from the Bill of Entry, and
+    # `rate` is that over the weight. `foreign_amount` is the invoice value in `currency`;
+    # `fx_rate` is the customs exchange rate, kept for reference.
     origin: Mapped[str] = mapped_column(
         String(10), default=PurchaseOrigin.DOMESTIC, server_default=PurchaseOrigin.DOMESTIC
     )
@@ -116,6 +117,8 @@ class Purchase(WorkflowMixin, Base):
     customs_duty: Mapped[Decimal | None] = mapped_column(MONEY)
     be_no: Mapped[str | None] = mapped_column(String(30))
     be_date: Mapped[date | None] = mapped_column(Date)
+    # The MAWB / bill of lading number from the Bill of Entry's manifest details.
+    mawb_no: Mapped[str | None] = mapped_column(String(30))
 
     supplier: Mapped["Party"] = relationship(lazy="joined")
 
