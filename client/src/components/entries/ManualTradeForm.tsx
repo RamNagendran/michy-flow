@@ -9,7 +9,7 @@ import { useParties } from '../../hooks/queries/parties'
 import { useStocks } from '../../hooks/queries/stock'
 import { useAccess } from '../../hooks/useAccess'
 import { formatINR, formatQty, formatRateIn, perUnit, qtyInputProps } from '../../utils/format'
-import { isValidGstin, normaliseGstin } from '../../utils/gstin'
+import { normaliseGstin } from '../../utils/gstin'
 import type { EntryDraft } from '../../types/documents'
 import type { Grade, PurchaseOrigin } from '../../types/entries'
 import GradePicker from './GradePicker'
@@ -36,14 +36,13 @@ interface Values extends ImportValues {
   billPartyGstin: string
 }
 
-/** A GST number typed from the paper bill: required, in format, and the registered one. */
+/** A GST number typed from the paper bill: required, and the registered one. */
 const gstRule = (registered: string | null | undefined, missing: string) => ({
   required: true,
   validator: async (_: unknown, value?: string) => {
     const typed = normaliseGstin(value ?? '')
     if (!registered) throw new Error(missing)
     if (!typed) throw new Error('Type the GST number from the bill')
-    if (!isValidGstin(typed)) throw new Error('This GST number is not in the right format. Please check it.')
     if (typed !== registered) throw new Error('Does not match the registered GST number. Check the bill.')
   },
 })

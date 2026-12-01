@@ -8,7 +8,7 @@ COPY . .
 # Baked into the bundle at build time. Must be absolute (https://api.<domain>): the WebSocket
 # URL is worked out from it.
 ARG VITE_BACKEND_API
-ARG VITE_IDLE_LOGOUT_MINUTES=30
+ARG VITE_IDLE_LOGOUT_MINUTES=1440
 ENV VITE_BACKEND_API=$VITE_BACKEND_API VITE_IDLE_LOGOUT_MINUTES=$VITE_IDLE_LOGOUT_MINUTES
 RUN npm run build
 

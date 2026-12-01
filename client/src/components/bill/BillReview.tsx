@@ -10,7 +10,7 @@ import { useStocks } from '../../hooks/queries/stock'
 import { useAccess } from '../../hooks/useAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import type { BillDocument, EntryDraft, ParsedValue } from '../../types/documents'
-import { isValidGstin, normaliseGstin } from '../../utils/gstin'
+import { normaliseGstin } from '../../utils/gstin'
 import type { Grade } from '../../types/entries'
 import GradePicker from '../entries/GradePicker'
 import { billUnitWord, formatINR, perUnit, qtyInputProps, unitWord } from '../../utils/format'
@@ -42,7 +42,6 @@ function GstField({ label, registered, missing, read, readValue, value, onChange
   onChange: (v: string) => void
 }) {
   const typed = normaliseGstin(value)
-  const valid = !typed || isValidGstin(typed)
   const matches = !!registered && typed === registered
   const changed = typed !== (readValue ?? '')
   return (
@@ -61,7 +60,7 @@ function GstField({ label, registered, missing, read, readValue, value, onChange
             onChange={(e) => onChange(e.target.value.toUpperCase())}
             maxLength={20}
             placeholder="Type it from the bill"
-            status={!valid || (registered && typed && !matches) ? 'error' : undefined}
+            status={registered && typed && !matches ? 'error' : undefined}
             // Always a suffix: adding or removing it would rebuild the input and lose the cursor.
             suffix={matches ? <CheckCircleFilled style={{ color: '#1f9d6b' }} /> : typed ? <CloseCircleFilled style={{ color: '#D4380D' }} /> : <span />}
           />
@@ -72,11 +71,9 @@ function GstField({ label, registered, missing, read, readValue, value, onChange
           ? 'Add the registered GST number first, then this can be checked.'
           : !typed
             ? 'Not found on the bill. Look at the bill and type the GST number here.'
-            : !valid
-              ? 'This GST number is not in the right format. Please check it.'
-              : matches
-                ? 'Matches the registered GST number.'
-                : 'Does not match the registered GST number. Check the bill. If it was read wrong, type the correct number here.'}
+            : matches
+              ? 'Matches the registered GST number.'
+              : 'Does not match the registered GST number. Check the bill. If it was read wrong, type the correct number here.'}
       </div>
       {changed && readValue && <div className="faint" style={{ fontSize: 12, marginTop: 4 }}>We read {readValue} from the bill. Your change is saved in the history.</div>}
     </XField>

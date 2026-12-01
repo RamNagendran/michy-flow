@@ -84,7 +84,7 @@ class _BillGstins(BaseModel):
     @field_validator("bill_company_gstin", "bill_party_gstin")
     @classmethod
     def _gstin(cls, value: str | None) -> str | None:
-        return gst.clean(value)
+        return gst.tidy(value)
 
 
 class _Import(BaseModel):
