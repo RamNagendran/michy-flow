@@ -5,16 +5,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.core import error_handlers, log_context
 from app.core.config import settings
 from app.core.db import engine
-from app.core.errors import AppError, app_error_handler
 from app.core.migrations import migrate_to_head
 from app.core.rate_limit import limiter
 from app.realtime import socket as realtime_socket
@@ -27,6 +23,7 @@ from app.routers import (
     debit_notes,
     documents,
     entries,
+    exports,
     health,
     parties,
     plant,
@@ -36,15 +33,16 @@ from app.routers import (
 )
 from app.workers import WORKERS, Worker
 
-logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-logging.getLogger("app").setLevel(logging.INFO)
-logging.getLogger("sqlalchemy").setLevel(logging.WARNING)
-logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+log_context.setup_logging()
 
 logger = logging.getLogger("app")
+access_logger = logging.getLogger("app.access")
 
 # Every API should answer in milliseconds; anything slower is logged.
 SLOW_REQUEST_MS = 1000
+
+# Polled every few seconds by Docker; logging it would bury everything else.
+QUIET_PATHS = {"/health"}
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -90,22 +88,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
-async def _db_error_handler(_: Request, exc: Exception) -> JSONResponse:
-    if isinstance(exc, IntegrityError):
-        return JSONResponse(
-            status_code=409,
-            content={"detail": "This conflicts with existing data", "code": "integrity_error"},
-        )
-    logger.error("Database error: %s", exc)
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": "The database is temporarily unavailable. Please try again.",
-            "code": "database_unavailable",
-        },
-    )
-
-
 def create_app() -> FastAPI:
     docs = settings.is_development
     app = FastAPI(
@@ -117,24 +99,42 @@ def create_app() -> FastAPI:
     )
 
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
-    app.add_exception_handler(DBAPIError, _db_error_handler)
-    app.add_exception_handler(AppError, app_error_handler)
+    error_handlers.register(app)
 
     # Starlette runs the last-added middleware first, so CORS wraps everything
     # (429s and errors still carry CORS headers).
     app.add_middleware(SlowAPIMiddleware)
 
     @app.middleware("http")
-    async def security_headers(
+    async def request_context(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        request_id = log_context.start_request(request.headers.get("x-request-id"))
         started = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            # A bug nobody handled: full traceback to the log, a plain message to the user.
+            logger.exception("Unhandled error in %s %s", request.method, request.url.path)
+            response = error_handlers.server_error_response(
+                500, error_handlers.SERVER_ERROR_MESSAGE, "server_error"
+            )
         ms = (time.perf_counter() - started) * 1000
         response.headers["Server-Timing"] = f"app;dur={ms:.0f}"
-        if ms > SLOW_REQUEST_MS:
-            logger.warning("Slow request: %s %s took %.0f ms", request.method, request.url.path, ms)
+        response.headers["X-Request-ID"] = request_id
+        # One line per request. Never the body or query string (passwords, OTPs).
+        if request.url.path not in QUIET_PATHS:
+            slow = ms > SLOW_REQUEST_MS
+            level = logging.WARNING if slow or response.status_code >= 500 else logging.INFO
+            access_logger.log(
+                level,
+                "%s %s %s %.0f ms%s",
+                request.method,
+                request.url.path,
+                response.status_code,
+                ms,
+                " (slow)" if slow else "",
+            )
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         return response
@@ -145,6 +145,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
     )
 
     app.include_router(health.router)
@@ -156,6 +157,7 @@ def create_app() -> FastAPI:
     app.include_router(parties.router)
     app.include_router(plant.router)
     app.include_router(entries.router)
+    app.include_router(exports.router)
     app.include_router(stock.router)
     app.include_router(documents.router)
     app.include_router(wastage.router)

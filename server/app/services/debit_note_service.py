@@ -19,7 +19,7 @@ from sqlalchemy.orm import aliased
 
 from app.auth.permissions import CompanyPermission as P
 from app.core.clock import now
-from app.core.errors import ConflictError, ForbiddenError, InvalidError
+from app.core.errors import ConflictError, ForbiddenError, InvalidError, log_db_conflict
 from app.models import DebitNote, Party, Purchase, User
 from app.models.catalog import LITRE, unit_of
 from app.models.enums import EntryStatus, EntryType
@@ -215,6 +215,7 @@ async def raise_note(
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "duplicate_debit_note")
         raise ConflictError(
             "This debit note number is already used", code="duplicate_debit_note"
         ) from exc

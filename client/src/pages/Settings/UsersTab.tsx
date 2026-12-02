@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { App, Avatar, Button, Dropdown, Input, Select, Table, Tag, Tooltip } from 'antd'
 import { KeyOutlined, MoreOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, StopOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import ExportButton from '../../components/ExportButton'
 import { FilterButton, FilterChips, FilterField, FilterSheet, type FilterChip } from '../../components/FilterSheet'
 import MobileList from '../../components/MobileList'
 import { useCompanies } from '../../hooks/queries/companies'
@@ -11,6 +12,7 @@ import type { CompanyRole, GlobalRole, ManagedUser, UserWithPassword } from '../
 import { formatDate } from '../../utils/format'
 import { companyRoleLabel, dutyLabel, globalRoleLabel, MATRIX_COLUMNS, roleColor } from '../../utils/permissions'
 import { initials, roleLabel } from '../../utils/user'
+import { userSheet } from './settingsSheets'
 import TemporaryPasswordModal from './TemporaryPasswordModal'
 import UserFormModal from './UserFormModal'
 
@@ -168,6 +170,20 @@ export default function UsersTab() {
       Add a person
     </Button>
   )
+  const exportButton = (
+    <ExportButton
+      name="People and access"
+      allCompanies
+      loading={!users.data}
+      filters={[
+        ['Only company', companies.data?.find((c) => c.id === companyId)?.name],
+        ['Role', role && roleLabel(role)],
+        ['Status', active === undefined ? null : active ? 'Active' : 'Inactive'],
+        ['Search', q.trim()],
+      ]}
+      build={() => [userSheet(rows)]}
+    />
+  )
   // On a phone: filters in use as chips; the pickers themselves are in the sheet.
   const chips: FilterChip[] = [
     companyId !== undefined && { key: 'company', label: companies.data?.find((c) => c.id === companyId)?.name ?? 'Company', clear: () => setCompanyId(undefined) },
@@ -187,6 +203,7 @@ export default function UsersTab() {
       {mobile ? (
         <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
           {addButton}
+          {exportButton}
           <div className="m-filter-row">
             {search}
             <FilterButton label="Company & role" count={chips.length} onClick={() => setSheetOpen(true)} />
@@ -208,7 +225,10 @@ export default function UsersTab() {
             {activeSelect(170)}
             {sortSelect(210)}
           </div>
-          {addButton}
+          <div style={{ display: 'flex', gap: 8 }}>
+            {exportButton}
+            {addButton}
+          </div>
         </div>
       )}
       {mobile ? (

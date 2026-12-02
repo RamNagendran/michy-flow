@@ -12,6 +12,7 @@ export const AREAS: { value: AuditArea; label: string }[] = [
   { value: 'sign_in', label: 'Sign-in & passwords' },
   { value: 'companies', label: 'Companies' },
   { value: 'items', label: 'Items & company types' },
+  { value: 'exports', label: 'Excel exports' },
 ]
 
 type Tone = 'success' | 'processing' | 'warning' | 'error' | 'purple' | undefined
@@ -42,6 +43,7 @@ const ACTIONS: Record<string, [string, Tone]> = {
   company_type_deleted: ['Company type deleted', 'error'],
   document_uploaded: ['Bill uploaded', undefined],
   bill_gstin_corrected: ['GST number on bill corrected', 'warning'],
+  exported: ['Exported to Excel', 'purple'],
   stock_counted: ['Physical stock counted', 'purple'],
   'entry.created': ['Entry created', 'success'],
   'entry.edited': ['Entry edited', 'processing'],

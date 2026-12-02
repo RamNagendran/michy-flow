@@ -3,15 +3,19 @@ import { DatePicker, Input, Pagination, Select, Table, Tag, Tooltip } from 'antd
 import { ArrowRightOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import EntryDrawer, { type EntryRef } from '../../components/entries/EntryDrawer'
+import ExportButton from '../../components/ExportButton'
 import { FilterButton, FilterChips, FilterField, FilterSheet, type FilterChip } from '../../components/FilterSheet'
 import MobileList from '../../components/MobileList'
 import { HintButton, PageHeader } from '../../components/ui'
 import { useAuditLogs, type AuditArea } from '../../hooks/queries/audit'
 import { useCompanies } from '../../hooks/queries/companies'
 import { useUsers } from '../../hooks/queries/users'
+import { fetchAll } from '../../services/fetchAll'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import type { AuditLog } from '../../types/auth'
 import type { EntryType } from '../../types/entries'
+import { API_ROUTES } from '../../utils/apiRoutes'
+import { auditSheet } from './auditSheet'
 import { actionText, AREAS, changeRows, isEntry, otherFacts, recordText } from './auditText'
 
 const PAGE_SIZE = 25
@@ -87,6 +91,22 @@ export default function Audit() {
     <Select allowClear showSearch optionFilterProp="label" placeholder="Anyone" style={{ width }} value={actor} onChange={reset(setActor)} options={users.data?.map((u) => ({ value: u.id, label: u.full_name }))} />
   )
   const companySelect = (width: number | string) => <Select allowClear placeholder="All companies" style={{ width }} value={company} onChange={reset(setCompany)} options={companies.data?.map((c) => ({ value: c.id, label: c.name }))} />
+  // Every action the filters match, not only this page.
+  const exportButton = (
+    <ExportButton
+      name="Audit trail"
+      allCompanies
+      size={mobile ? 'small' : undefined}
+      filters={[
+        ['What', AREAS.find((a) => a.value === area)?.label],
+        ['Who', users.data?.find((u) => u.id === actor)?.full_name],
+        ['Only company', companies.data?.find((c) => c.id === company)?.name],
+        ['Search', q.trim()],
+        ['Dates', range?.[0] && range[1] && `${range[0].format('DD MMM YYYY')} – ${range[1].format('DD MMM YYYY')}`],
+      ]}
+      build={async () => [auditSheet(await fetchAll<AuditLog>(API_ROUTES.auditLogs, query, (l) => l.id))]}
+    />
+  )
   const count = <Tag style={{ marginInlineEnd: 0 }}>{logs.data?.total ?? 0} actions</Tag>
   // On a phone: filters in use as chips; the pickers themselves are in the sheet.
   const chips: FilterChip[] = [
@@ -124,7 +144,15 @@ export default function Audit() {
               {search}
               <FilterButton label="Who & when" count={chips.length} onClick={() => setSheetOpen(true)} />
             </div>
-            <FilterChips chips={chips} extra={count} />
+            <FilterChips
+              chips={chips}
+              extra={
+                <>
+                  {count}
+                  {exportButton}
+                </>
+              }
+            />
             <FilterSheet title="Who & when" open={sheetOpen} onClose={() => setSheetOpen(false)} onReset={clearFilters} canReset={chips.length > 0}>
               <FilterField label="What">{areaSelect('100%')}</FilterField>
               <FilterField label="Who">{actorSelect('100%')}</FilterField>
@@ -143,6 +171,7 @@ export default function Audit() {
             <DatePicker.RangePicker format="DD MMM YYYY" value={range} onChange={reset(setRange)} />
             <div style={{ flex: 1 }} />
             {count}
+            {exportButton}
           </div>
         )}
         {mobile ? (

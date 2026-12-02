@@ -47,7 +47,8 @@ function gstChecks(v: Values): Check[] {
             : `Registered ${saved} · on the bill ${ours}. If the bill was read wrong, correct it below.`,
     })
   }
-  if (v.party) {
+  // An overseas supplier has no GST number; only ours is on a Bill of Entry.
+  if (v.party && !v.party.overseas) {
     const saved = v.party.gstin
     checks.push({
       key: 'gst_party',

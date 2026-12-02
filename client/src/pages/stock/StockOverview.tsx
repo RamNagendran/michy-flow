@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Table } from 'antd'
 import { CompaniesTotalCard, CompanyBadge, CompanyCard, StockFigure } from '../../components/CompanyCards'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { Formula, PageHeader, SectionTitle } from '../../components/ui'
 import { itemName, itemColor } from '../../data/catalog'
@@ -10,6 +11,9 @@ import type { CompanyRef } from '../../types/auth'
 import type { StockLine, StockSection } from '../../types/entries'
 import { formatINRShort, formatKg, formatQty } from '../../utils/format'
 import { periodLabels } from '../../utils/period'
+import { sheet } from '../../utils/excel'
+import { stockSheet } from '../../utils/reportSheets'
+import { activeLines } from '../../utils/stock'
 
 const zero: StockLine = { item: '', grade: 'A', unit: 'kg', counted_adjustment: 0, wastage_adjustment: 0, provisional: { in_qty: 0, out_qty: 0, balance: 0 }, confirmed: { in_qty: 0, out_qty: 0, balance: 0 } }
 const dot = (item: string) => <span className="legend-dot" style={{ background: itemColor(item) }} />
@@ -34,13 +38,12 @@ function Matrix({ items, companies, lineFor, total }: { items: string[]; compani
 export default function StockOverview() {
   const navigate = useNavigate()
   const mobile = useIsMobile()
-  const { scope, period, stocks, raw, output, resale, books, summaries } = useCompanyData()
+  const { scope, period, stocks, raw, output, books, summaries, isLoading } = useCompanyData()
   const several = scope.length > 1
   const find = (lines: StockLine[] | undefined, item: string) => lines?.find((l) => l.item === item) ?? zero
   // The server sends each company type's items; keep the ones anybody in view has touched.
   const touched = (lines: StockLine[]) => lines.filter((l) => l.provisional.in_qty || l.provisional.out_qty).map((l) => l.item)
   const rawItems = touched(raw)
-  const resaleItems = touched(resale)
   const bookItems = touched(books)
   const products = output.map((l) => l.item)
   const matrix = (section: StockSection, items: string[], all: StockLine[]) => (
@@ -54,6 +57,30 @@ export default function StockOverview() {
       <PageHeader
         title="Stock by company"
         subtitle="Stock is kept separately for each grade. Oil is in litres. The big number is what the Manager has approved. The small number is what Finance has also approved."
+        extra={
+          <ExportButton
+            name="Stock"
+            loading={isLoading}
+            filters={[
+              ['Stock', 'As of today. The dates do not change it.'],
+              ['Movement dates', periodLabels[period]],
+            ]}
+            build={() => [
+              stockSheet('Grade A raw material', activeLines(raw)),
+              stockSheet('Grade A output', output),
+              ...(bookItems.length ? [stockSheet('Grade C', activeLines(books))] : []),
+              sheet('Movement', scope.flatMap((c) => (summaries.has(c.id) ? [{ name: c.name, s: summaries.get(c.id)! }] : [])), [
+                { title: 'Company', value: (c) => c.name },
+                { title: 'Grade A purchases (kg)', value: (c) => c.s.purchases.by_grade[0].qty_kg + c.s.purchases.by_grade[1].qty_kg, kind: 'qty' },
+                { title: 'Grade B sold (kg)', value: (c) => c.s.sales.by_grade[1].qty_kg, kind: 'qty' },
+                { title: 'Sent to production (kg)', value: (c) => c.s.production.input_kg, kind: 'qty' },
+                { title: 'Output produced (kg)', value: (c) => c.s.production.output_kg, kind: 'qty' },
+                { title: 'Wastage (kg)', value: (c) => c.s.production.wastage_kg, kind: 'qty' },
+                { title: 'Purchase cost (₹)', value: (c) => c.s.purchases.amount, kind: 'money' },
+              ]),
+            ]}
+          />
+        }
       />
 
       <div className="grid grid-4 company-grid">
@@ -68,9 +95,6 @@ export default function StockOverview() {
 
       <SectionTitle title="Grade A · Output" />
       {matrix('output', products, output)}
-
-      <SectionTitle title="Grade B · Raw material" />
-      {resaleItems.length ? matrix('resale', resaleItems, resale) : <div className="surface muted" style={{ padding: 18 }}>No Grade B stock yet.</div>}
 
       <SectionTitle title="Grade C" />
       {bookItems.length ? matrix('books', bookItems, books) : <div className="surface muted" style={{ padding: 18 }}>No Grade C entries yet.</div>}
@@ -121,7 +145,10 @@ export default function StockOverview() {
                     extra: <span className="num strong">{formatINRShort(s.purchases.amount)}</span>,
                     lines: [
                       <span className="num">
-                        Bought <b style={{ color: '#1f9d6b' }}>+{formatKg(s.purchases.by_grade[0].qty_kg)}</b> Grade A · <b>+{formatKg(s.purchases.by_grade[1].qty_kg)}</b> Grade B
+                        Bought <b style={{ color: '#1f9d6b' }}>+{formatKg(s.purchases.by_grade[0].qty_kg + s.purchases.by_grade[1].qty_kg)}</b> Grade A
+                      </span>,
+                      <span className="num">
+                        Sold as bought (Grade B) <b style={{ color: '#D82E54' }}>−{formatKg(s.sales.by_grade[1].qty_kg)}</b>
                       </span>,
                       <span className="num">
                         Sent to production <b style={{ color: '#D82E54' }}>−{formatKg(s.production.input_kg)}</b>
@@ -151,8 +178,8 @@ export default function StockOverview() {
                       </span>
                     ),
                   },
-                  { title: 'Grade A purchases', align: 'right', render: (_, c) => <span className="num" style={{ color: '#1f9d6b', fontWeight: 700 }}>+{formatKg(summaries.get(c.id)!.purchases.by_grade[0].qty_kg)}</span> },
-                  { title: 'Grade B purchases', align: 'right', render: (_, c) => <span className="num" style={{ fontWeight: 700 }}>+{formatKg(summaries.get(c.id)!.purchases.by_grade[1].qty_kg)}</span> },
+                  { title: 'Grade A purchases', align: 'right', render: (_, c) => <span className="num" style={{ color: '#1f9d6b', fontWeight: 700 }}>+{formatKg(summaries.get(c.id)!.purchases.by_grade[0].qty_kg + summaries.get(c.id)!.purchases.by_grade[1].qty_kg)}</span> },
+                  { title: 'Grade B sold', align: 'right', render: (_, c) => <span className="num" style={{ color: '#D82E54', fontWeight: 700 }}>−{formatKg(summaries.get(c.id)!.sales.by_grade[1].qty_kg)}</span> },
                   { title: 'Sent to production', align: 'right', render: (_, c) => <span className="num" style={{ color: '#D82E54', fontWeight: 700 }}>−{formatKg(summaries.get(c.id)!.production.input_kg)}</span> },
                   { title: 'Output produced', align: 'right', render: (_, c) => <span className="num" style={{ fontWeight: 700 }}>{formatKg(summaries.get(c.id)!.production.output_kg)}</span> },
                   { title: 'Wastage', align: 'right', render: (_, c) => <span className="num">{formatKg(summaries.get(c.id)!.production.wastage_kg)}</span> },

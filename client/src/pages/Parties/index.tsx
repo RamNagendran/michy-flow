@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Segmented, Switch, Table, Tag } from 'antd'
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { PageHeader } from '../../components/ui'
 import { useParties, useSaveParty } from '../../hooks/queries/parties'
+import { useMachines, useOperators } from '../../hooks/queries/plant'
 import { useAccess } from '../../hooks/useAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { errorMessage } from '../../services/apiError'
 import type { Machine, Operator, Party, PartyInput, PartyKind } from '../../types/entries'
 import { requiredMark } from '../../utils/formMarks'
 import { gstinRule, normaliseGstin } from '../../utils/gstin'
+import { filterMachines, filterOperators, machineSheet, operatorSheet, partySheet } from './partySheets'
 import { MachineModal, MachinesTable, OperatorModal, OperatorsTable } from './PlantLists'
 
 type Tab = PartyKind | 'operator' | 'machine'
@@ -25,21 +28,30 @@ function PartyModal({ companyId, kind, party, onClose }: { companyId: number; ki
   const [form] = Form.useForm<PartyInput>()
   const save = useSaveParty(companyId)
   const label = kind === 'supplier' ? 'supplier' : 'buyer'
+  // An overseas supplier (imports) has no GST number.
+  const overseas = Form.useWatch('overseas', form) ?? party?.overseas ?? false
   const onFinish = (v: PartyInput) =>
-    save.mutate({ id: party?.id, body: { ...v, gstin: normaliseGstin(v.gstin), kind, is_active: v.is_active ?? true } }, { onSuccess: onClose })
+    save.mutate({ id: party?.id, body: { ...v, overseas: !!v.overseas, gstin: v.overseas ? null : normaliseGstin(v.gstin ?? ''), kind, is_active: v.is_active ?? true } }, { onSuccess: onClose })
 
   return (
     <Modal open title={party ? `Edit ${party.name}` : `Add a ${label}`} okText="Save" onOk={() => form.submit()} onCancel={onClose} confirmLoading={save.isPending}>
       {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 12 }} />}
-      <Form<PartyInput> form={form} layout="vertical" requiredMark={requiredMark} initialValues={party ? { ...party, gstin: party.gstin ?? '' } : { is_active: true, gstin: '', city: '', contact_name: '', phone: '' }} onFinish={onFinish} style={{ marginTop: 8 }}>
+      <Form<PartyInput> form={form} layout="vertical" requiredMark={requiredMark} initialValues={party ? { ...party, gstin: party.gstin ?? '' } : { is_active: true, overseas: false, gstin: '', city: '', contact_name: '', phone: '' }} onFinish={onFinish} style={{ marginTop: 8 }}>
         <Form.Item label="Name" name="name" rules={[{ required: true, whitespace: true, max: 200, message: 'Enter the name' }]}>
           <Input placeholder="e.g. Sri Balaji Tyre Traders" />
         </Form.Item>
-        <Form.Item label="GST number" name="gstin" required rules={[gstinRule]} normalize={(v: string) => v.toUpperCase()} extra={`Bills ${kind === 'supplier' ? 'from' : 'to'} this ${label} must show this number.`}>
-          <Input placeholder="33AEPPM7308L3Z1" maxLength={20} />
-        </Form.Item>
+        {kind === 'supplier' && (
+          <Form.Item name="overseas" valuePropName="checked" extra="Turn on for a supplier outside India. Their bills are imports, in their own currency, with no GST number.">
+            <Switch checkedChildren="Overseas (import)" unCheckedChildren="In India" />
+          </Form.Item>
+        )}
+        {!overseas && (
+          <Form.Item label="GST number" name="gstin" required rules={[gstinRule]} normalize={(v: string) => v.toUpperCase()} extra={`Bills ${kind === 'supplier' ? 'from' : 'to'} this ${label} must show this number.`}>
+            <Input placeholder="33AEPPM7308L3Z1" maxLength={20} />
+          </Form.Item>
+        )}
         <div className="grid grid-2" style={{ columnGap: 16, rowGap: 0 }}>
-          <Form.Item label="City" name="city" rules={[{ max: 100 }]}>
+          <Form.Item label={overseas ? 'City and country' : 'City'} name="city" rules={[{ max: 100 }]}>
             <Input />
           </Form.Item>
           <Form.Item label="Contact person" name="contact_name" rules={[{ max: 200 }]}>
@@ -74,6 +86,8 @@ export default function Parties() {
   const isParty = tab === 'supplier' || tab === 'buyer'
   const kind: PartyKind = tab === 'buyer' ? 'buyer' : 'supplier'
   const parties = useParties(isParty ? current?.id : undefined, kind)
+  const operators = useOperators(tab === 'operator' ? current?.id : undefined)
+  const machines = useMachines(tab === 'machine' ? current?.id : undefined)
   const canManage = !!current && (isParty ? can('manage_parties', current.id) : canPlant)
   const tabs = TABS.filter((t) => seesPlant || t.value === 'supplier' || t.value === 'buyer')
   const meta = TABS.find((t) => t.value === tab)!
@@ -100,6 +114,13 @@ export default function Parties() {
         <div style={{ display: 'flex', gap: 10, padding: 16, flexWrap: 'wrap', alignItems: 'center' }}>
           <Segmented<Tab> block={mobile} value={tab} onChange={setTab} options={tabs.map((t) => ({ value: t.value, label: t.label }))} style={mobile ? { width: '100%' } : undefined} />
           <Input prefix={<SearchOutlined className="faint" />} placeholder={meta.search} allowClear value={q} onChange={(e) => setQ(e.target.value)} style={{ width: mobile ? '100%' : 260 }} />
+          {!mobile && <div style={{ flex: 1 }} />}
+          <ExportButton
+            name={meta.label}
+            loading={isParty ? !parties.data : tab === 'operator' ? !operators.data : !machines.data}
+            filters={[['Search', q.trim()]]}
+            build={() => [tab === 'operator' ? operatorSheet(filterOperators(operators.data, q)) : tab === 'machine' ? machineSheet(filterMachines(machines.data, q)) : partySheet(meta.label, rows)]}
+          />
         </div>
         {tab === 'operator' && current && <OperatorsTable companyId={current.id} q={q} onEdit={canPlant ? setEditingOperator : undefined} />}
         {tab === 'machine' && current && <MachinesTable companyId={current.id} q={q} onEdit={canPlant ? setEditingMachine : undefined} />}
@@ -112,7 +133,7 @@ export default function Parties() {
               title: <span style={{ opacity: p.is_active ? 1 : 0.5 }}>{p.name}</span>,
               extra: p.is_active ? <Tag color="success">Active</Tag> : <Tag>Inactive</Tag>,
               lines: [
-                p.gstin ? <span className="num">GST {p.gstin}</span> : <span style={{ color: '#D4380D' }}>GST number not added</span>,
+                p.overseas ? <Tag color="blue">Overseas · import</Tag> : p.gstin ? <span className="num">GST {p.gstin}</span> : <span style={{ color: '#D4380D' }}>GST number not added</span>,
                 [p.city, p.contact_name].filter(Boolean).join(' · '),
                 p.phone && (
                   <a href={`tel:${p.phone}`} className="num" onClick={(e) => e.stopPropagation()}>
@@ -133,7 +154,11 @@ export default function Parties() {
             dataSource={rows}
             columns={[
               { title: 'Name', dataIndex: 'name', render: (v, p) => <span style={{ fontWeight: 700, opacity: p.is_active ? 1 : 0.5 }}>{v}</span> },
-              { title: 'GST number', dataIndex: 'gstin', render: (v: string | null) => (v ? <span className="num">{v}</span> : <span style={{ color: '#D4380D' }}>Not added</span>) },
+              {
+                title: 'GST number',
+                dataIndex: 'gstin',
+                render: (v: string | null, p) => (p.overseas ? <Tag color="blue">Overseas · import</Tag> : v ? <span className="num">{v}</span> : <span style={{ color: '#D4380D' }}>Not added</span>),
+              },
               { title: 'City', dataIndex: 'city' },
               { title: 'Contact', dataIndex: 'contact_name' },
               { title: 'Phone', dataIndex: 'phone', render: (v) => <span className="num muted">{v}</span> },

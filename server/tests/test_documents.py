@@ -278,8 +278,7 @@ async def test_a_misread_gst_number_can_be_corrected(client: AsyncClient) -> Non
     url = f"/audit-logs?company_id={t.company['id']}"
     logs = (await client.get(url, headers=bearer(t.super_admin))).json()["items"]
     assert any(log["action"] == "bill_gstin_corrected" for log in logs)
-    # A typed number must still be in GST number format.
-    bad = {**body, "bill_party_gstin": "33AAJCR851", "invoice_no": "X-2"}
-    assert (
-        await client.post(t.url("/purchases"), json=bad, headers=bearer(t.operator))
-    ).status_code == 422
+    # No format check on a typed number: an odd-looking one is not refused as bad input.
+    odd = {**body, "bill_party_gstin": "33AAJCR851", "invoice_no": "X-2"}
+    res = await client.post(t.url("/purchases"), json=odd, headers=bearer(t.operator))
+    assert res.status_code != 422, res.text

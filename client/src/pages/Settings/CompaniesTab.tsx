@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, App, Button, Form, Input, Modal, Radio, Switch, Table, Tag } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { CompanyBadge } from '../../components/CompanyCards'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { useCompanies, useSaveCompany } from '../../hooks/queries/companies'
 import { PROCESSES, processOf } from '../../data/catalog'
@@ -9,6 +10,7 @@ import { errorMessage } from '../../services/apiError'
 import type { Company, CompanyInput } from '../../types/auth'
 import { useAccess } from '../../hooks/useAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { companySheet } from './settingsSheets'
 import InventoryModal from './InventoryModal'
 import { requiredMark } from '../../utils/formMarks'
 import { gstinRule, normaliseGstin } from '../../utils/gstin'
@@ -112,6 +114,7 @@ export default function CompaniesTab() {
         <div className="muted" style={{ flex: '1 1 240px' }}>
           Each company (entity) keeps its own purchases, production, stock and sales.
         </div>
+        <ExportButton name="Companies" allCompanies loading={!companies.data} build={() => [companySheet(companies.data ?? [])]} />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} block={mobile}>
           Add a company
         </Button>

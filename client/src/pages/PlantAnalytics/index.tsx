@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import ChartCard from '../../components/charts/ChartCard'
 import { ANIMATION_MS, axisProps, gridProps, reportColors, shortKg, xTick } from '../../components/charts/chartKit'
 import ChartTooltip from '../../components/ChartTooltip'
+import ExportButton from '../../components/ExportButton'
 import { FilterButton, FilterChips, FilterField, FilterSheet, type FilterChip } from '../../components/FilterSheet'
 import { HintButton, PageHeader, SectionTitle } from '../../components/ui'
 import { useMachines, useOperators } from '../../hooks/queries/plant'
@@ -14,6 +15,8 @@ import { useReportCompany } from '../../hooks/useReportCompany'
 import type { PlantFilters } from '../../types/reports'
 import { formatKg, formatPercent } from '../../utils/format'
 import { periodLabel } from '../../utils/period'
+import { figures, sheet } from '../../utils/excel'
+import { plantSheet } from '../../utils/reportSheets'
 import RankingCard, { Efficiency } from './RankingCard'
 
 const NO_FILTERS: PlantFilters = { shift: [], machine_id: [], operator_id: [] }
@@ -93,6 +96,7 @@ export default function PlantAnalytics() {
         title="Operators & machines"
         subtitle={`${label} · ${subtitle} · ${company?.name ?? ''}`}
         extra={
+          <>
           <HintButton title="How these figures work">
             <p>Every operator on a run gets the whole run: its hours, its processed kg and its output. So operator totals can add up to more than the company total.</p>
             <p>Each run is on one machine. Runs saved before machines were added show as “No machine”.</p>
@@ -101,6 +105,43 @@ export default function PlantAnalytics() {
             </p>
             <p>Wastage % is wastage kg out of processed kg. Click a bar or a row to see only that operator or machine.</p>
           </HintButton>
+          <ExportButton
+            name="Operators and machines"
+            loading={!data || loading || refreshing}
+            filters={[
+              ['Dates', `${label} (${subtitle})`],
+              ['Shift', filters.shift.slice().sort().join(', ')],
+              ['Machine', filters.machine_id.map(machineName).join(', ')],
+              ['Operator', filters.operator_id.map(operatorName).join(', ')],
+            ]}
+            build={() =>
+              data
+                ? [
+                    figures('Summary', [
+                      ['Runs', data.totals.runs, 'count'],
+                      ['Hours', data.totals.hours, 'qty'],
+                      ['Processed (kg)', data.totals.processed_kg, 'qty'],
+                      ['Output (kg)', data.totals.output_kg, 'qty'],
+                      ['Wastage (kg)', data.totals.wastage_kg, 'qty'],
+                      ['Wastage %', data.totals.wastage_pct, 'percent'],
+                      ['kg per hour', data.totals.kg_per_hour, 'qty'],
+                      ['Efficiency %', data.totals.efficiency_pct, 'percent'],
+                    ]),
+                    plantSheet('Operators', data.by_operator),
+                    plantSheet('Machines', data.by_machine.filter((m) => m.id !== 0 || m.runs > 0), true),
+                    sheet('Over time', data.trend, [
+                      { title: 'Period from', value: (p) => p.period, kind: 'date' },
+                      { title: 'Runs', value: (p) => p.runs, kind: 'count' },
+                      { title: 'Hours', value: (p) => p.hours, kind: 'qty' },
+                      { title: 'Processed (kg)', value: (p) => p.processed_kg, kind: 'qty' },
+                      { title: 'Output (kg)', value: (p) => p.output_kg, kind: 'qty' },
+                      { title: 'Wastage (kg)', value: (p) => p.wastage_kg, kind: 'qty' },
+                    ]),
+                  ]
+                : []
+            }
+          />
+          </>
         }
       />
 

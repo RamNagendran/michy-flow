@@ -34,7 +34,7 @@ def report_range(
 ) -> Range:
     """Validated range. Without a bucket, one is picked so charts have a sensible point count."""
     if date_to < date_from:
-        raise InvalidError("date_to is before date_from")
+        raise InvalidError("The end date is before the start date")
     days = (date_to - date_from).days
     unit = bucket or _auto_bucket(days)
     if days > _MAX_DAYS[unit]:

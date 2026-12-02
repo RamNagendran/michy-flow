@@ -3,7 +3,7 @@ import { api } from '../../services/api'
 import { API_ROUTES } from '../../utils/apiRoutes'
 import type { AuditLog, Paginated } from '../../types/auth'
 
-export type AuditArea = 'entries' | 'wastage' | 'parties' | 'documents' | 'people' | 'sign_in' | 'companies' | 'items'
+export type AuditArea = 'entries' | 'wastage' | 'parties' | 'documents' | 'people' | 'sign_in' | 'companies' | 'items' | 'exports'
 
 export interface AuditQuery {
   page: number

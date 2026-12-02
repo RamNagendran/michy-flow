@@ -67,7 +67,7 @@ def _filters(
 async def list_entries(
     filters: entry_query.EntryFilters = Depends(_filters),
     page: int = Query(1, ge=1),
-    page_size: int = Query(25, ge=1, le=200),
+    page_size: int = Query(25, ge=1, le=1000),  # exports read big pages
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Paginated[EntryRow]:

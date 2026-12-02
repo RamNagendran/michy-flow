@@ -6,12 +6,12 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { errorMessage } from '../../services/apiError'
 import type { Machine, MachineInput, Operator, OperatorInput } from '../../types/entries'
 import { requiredMark } from '../../utils/formMarks'
+import { filterMachines, filterOperators } from './partySheets'
 
 const PHONE_RULE = { pattern: /^[0-9+()\- ]*$/, message: 'Digits, spaces, + - ( ) only' }
 
 const status = (active: boolean) => (active ? <Tag color="success">Active</Tag> : <Tag>Inactive</Tag>)
 const dim = (active: boolean) => ({ fontWeight: 700, opacity: active ? 1 : 0.5 })
-const matches = (needle: string, ...parts: (string | null)[]) => !needle || parts.join(' ').toLowerCase().includes(needle)
 
 export function OperatorModal({ companyId, operator, onClose }: { companyId: number; operator?: Operator; onClose: () => void }) {
   const [form] = Form.useForm<OperatorInput>()
@@ -77,10 +77,7 @@ export function MachineModal({ companyId, machine, onClose }: { companyId: numbe
 /** `onEdit` left out: view only (the Super Admin sees the list but the Manager keeps it). */
 export function OperatorsTable({ companyId, q, onEdit }: { companyId: number; q: string; onEdit?: (o: Operator) => void }) {
   const operators = useOperators(companyId)
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    return (operators.data ?? []).filter((o) => matches(needle, o.name, o.phone, o.email))
-  }, [operators.data, q])
+  const rows = useMemo(() => filterOperators(operators.data, q), [operators.data, q])
   const mobile = useIsMobile()
   if (mobile)
     return (
@@ -141,10 +138,7 @@ export function OperatorsTable({ companyId, q, onEdit }: { companyId: number; q:
 
 export function MachinesTable({ companyId, q, onEdit }: { companyId: number; q: string; onEdit?: (m: Machine) => void }) {
   const machines = useMachines(companyId)
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    return (machines.data ?? []).filter((m) => matches(needle, m.code, m.name))
-  }, [machines.data, q])
+  const rows = useMemo(() => filterMachines(machines.data, q), [machines.data, q])
   const mobile = useIsMobile()
   if (mobile)
     return (

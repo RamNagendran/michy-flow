@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.errors import log_db_conflict
 from app.core.security import (
     InvalidTokenError,
     create_token,
@@ -86,6 +87,7 @@ async def signup(db: AsyncSession, data: SignupRequest, request: Request | None 
         await db.flush()
     except IntegrityError as exc:
         await db.rollback()
+        log_db_conflict(exc, "email_registered")
         raise EmailAlreadyRegisteredError from exc
     await otp_service.consume(db, email)
     catalog_service.seed(db, account.id)

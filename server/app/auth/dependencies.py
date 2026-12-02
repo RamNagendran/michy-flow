@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, HTTPException, Path, status
@@ -6,12 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.auth.permissions import CompanyPermission, SystemPermission, system_permissions
+from app.core import log_context
 from app.core.db import get_db
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.security import InvalidTokenError, decode_token
 from app.models import Company, User
 from app.services import catalog_service
 from app.services.access_service import CompanyContext, permissions_in
+
+logger = logging.getLogger(__name__)
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -33,7 +37,9 @@ async def get_user_allow_password_change(
     try:
         payload = decode_token(credentials.credentials, "access")
     except InvalidTokenError as exc:
+        logger.info("Access token rejected: %s", exc)
         raise _UNAUTHORIZED from exc
+    log_context.set_user(payload["user_id"])
     # Memberships (and their companies) in the same query: every request needs them.
     user = await db.get(User, payload["user_id"], options=[joinedload(User.memberships)])
     if (
@@ -42,6 +48,7 @@ async def get_user_allow_password_change(
         or user.account_id != payload["account_id"]
         or user.token_version != payload["tv"]
     ):
+        logger.info("Access token no longer valid (user missing, inactive or signed out)")
         raise _UNAUTHORIZED
     # Items and company types for the rest of the request (models/catalog.py).
     await catalog_service.use_for(db, user.account)
@@ -83,6 +90,7 @@ def require_company_permission(
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> CompanyContext:
+        log_context.set_company(company_id)
         company = await db.get(Company, company_id)
         perms = permissions_in(user, company) if company else frozenset()
         if not company or not perms:

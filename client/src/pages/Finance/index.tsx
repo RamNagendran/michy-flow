@@ -3,6 +3,7 @@ import { Table } from 'antd'
 import { InfoCircleFilled } from '@ant-design/icons'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import ChartTooltip from '../../components/ChartTooltip'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { Formula, GradeTag, PageHeader, SectionTitle } from '../../components/ui'
 import { gradeInfo } from '../../data/grades'
@@ -14,6 +15,8 @@ import { usePeriod } from '../../hooks/usePeriod'
 import type { MoneyTotals } from '../../types/entries'
 import { formatINR, formatINRShort, formatPercent, formatKg } from '../../utils/format'
 import { periodLabels } from '../../utils/period'
+import { sheet } from '../../utils/excel'
+import { gradeSheet, itemTotalsSheet, summarySheet } from '../../utils/reportSheets'
 
 function ByItemChart({ title, totals, items }: { title: string; totals: MoneyTotals | undefined; items: { id: string; name: string }[] }) {
   const mobile = useIsMobile()
@@ -70,13 +73,43 @@ export default function Finance() {
   // Only companies where this person may see money figures.
   const { scope, can } = useAccess()
   const companies = useMemo(() => scope.filter((c) => can('view_finance', c.id) && can('view_all_entries', c.id)), [scope, can])
-  const { byCompany, total: t } = useSummaries(companies, range)
+  const { byCompany, total: t, isLoading } = useSummaries(companies, range)
   const margin = (t?.sales.amount ?? 0) - (t?.purchases.amount ?? 0)
   const verifiedMargin = (t?.sales.verified_amount ?? 0) - (t?.purchases.verified_amount ?? 0)
 
   return (
     <div className="page">
-      <PageHeader title="Finance" subtitle={`Money spent and received · ${periodLabels[period].toLowerCase()} (${subtitle})`} />
+      <PageHeader
+        title="Finance"
+        subtitle={`Money spent and received · ${periodLabels[period].toLowerCase()} (${subtitle})`}
+        extra={
+          <ExportButton
+            name="Finance"
+            loading={isLoading || !t}
+            filters={[['Dates', `${periodLabels[period]} (${subtitle})`]]}
+            build={() =>
+              t
+                ? [
+                    summarySheet(t),
+                    itemTotalsSheet('Sales by item', t.sales),
+                    itemTotalsSheet('Purchases by item', t.purchases),
+                    gradeSheet(t),
+                    sheet('By company', companies.flatMap((c) => (byCompany.has(c.id) ? [{ name: c.name, s: byCompany.get(c.id)! }] : [])), [
+                      { title: 'Company', value: (c) => c.name },
+                      { title: 'Bought (kg)', value: (c) => c.s.purchases.qty_kg, kind: 'qty' },
+                      { title: 'Spent (₹)', value: (c) => c.s.purchases.amount, kind: 'money' },
+                      { title: 'Sold (kg)', value: (c) => c.s.sales.qty_kg, kind: 'qty' },
+                      { title: 'Sold (litres)', value: (c) => c.s.sales.qty_l, kind: 'qty' },
+                      { title: 'Received (₹)', value: (c) => c.s.sales.amount, kind: 'money' },
+                      { title: 'Basic difference (₹)', value: (c) => c.s.sales.amount - c.s.purchases.amount, kind: 'money' },
+                      { title: 'Not final yet', value: (c) => c.s.queue.pending + c.s.queue.approved + c.s.queue.change_requested, kind: 'count' },
+                    ]),
+                  ]
+                : []
+            }
+          />
+        }
+      />
 
       <div className="info-banner" style={{ marginBottom: 20 }}>
         <InfoCircleFilled style={{ marginTop: 3 }} />

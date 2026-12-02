@@ -14,9 +14,10 @@ from app.auth.permissions import (
 
 def test_super_admin_has_everything_but_entering_and_lists() -> None:
     assert system_permissions("super_admin") == frozenset(SystemPermission)
-    # Never enters entries; the Manager keeps suppliers, buyers, operators and machines.
+    # Never enters entries; the Manager keeps suppliers, buyers, operators and machines; and
+    # the Manager's and Finance's approvals stay theirs.
     left_out = {P.ENTER_PURCHASE, P.ENTER_SALES, P.ENTER_PRODUCTION, P.MANAGE_PARTIES}
-    left_out |= {P.MANAGE_PLANT}
+    left_out |= {P.MANAGE_PLANT, P.APPROVE_ENTRY, P.VERIFY_ENTRY}
     assert global_company_permissions("super_admin") == frozenset(P) - left_out
 
 

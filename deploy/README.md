@@ -40,6 +40,7 @@ OCR needs up to ~1 GB while reading two bills, Postgres ~1 GB, the rest is headr
 | Task | Command (in `/opt/michy-flow`) |
 |---|---|
 | Logs | `docker compose -f docker-compose.prod.yml logs -f api` |
+| Find one request | `docker compose -f docker-compose.prod.yml logs api \| grep ref=<code>` (the code shown in the error message) |
 | Roll back | `sh scripts/deploy.sh <older-sha>` (only if no migration ran since) |
 | DB shell | `docker compose -f docker-compose.prod.yml exec db psql -U michy michy_flow` |
 | Restore | `docker compose -f docker-compose.prod.yml exec -T db pg_restore -U michy -d michy_flow --clean < backups/<file>.dump` |

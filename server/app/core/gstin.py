@@ -24,3 +24,10 @@ def clean(value: str | None) -> str | None:
     if not SHAPE.fullmatch(value):
         raise ValueError("this GST number is not in the right format, please check it")
     return value
+
+
+def tidy(value: str | None) -> str | None:
+    """A GST number typed on an entry: upper case, no spaces, no format check. Empty is none."""
+    if value is None or not value.strip():
+        return None
+    return re.sub(r"\s+", "", value).upper()

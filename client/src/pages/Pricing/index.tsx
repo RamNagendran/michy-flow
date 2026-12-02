@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Segmented, Select, Table, Tag, Tooltip } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, RightOutlined } from '@ant-design/icons'
 import PriceChart from '../../components/charts/PriceChart'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { PageHeader, SectionTitle } from '../../components/ui'
 import { companyItems, itemName } from '../../data/catalog'
@@ -9,9 +10,10 @@ import { usePrices } from '../../hooks/queries/reports'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { usePeriod } from '../../hooks/usePeriod'
 import { useReportCompany } from '../../hooks/useReportCompany'
-import type { SupplierPrice, TradeSide } from '../../types/reports'
-import { formatINR, formatPercent, formatQty, formatRateIn } from '../../utils/format'
+import type { PricePoint, SupplierPrice, TradeSide } from '../../types/reports'
+import { formatINR, formatPercent, formatQty, formatRateIn, unitWord } from '../../utils/format'
 import { bucketFor } from '../../utils/period'
+import { sheet } from '../../utils/excel'
 import SupplierDrawer from './SupplierDrawer'
 
 /** Car and truck tyres side by side when the company buys both; otherwise its first two items. */
@@ -53,6 +55,43 @@ export default function Pricing({ side = 'purchase' }: { side?: TradeSide }) {
       <PageHeader
         title={w.title}
         subtitle={`Each ${w.party}'s rate compared to the average · ${label} (${subtitle}) · Grade C bills not included`}
+        extra={
+          <ExportButton
+            name={w.title}
+            loading={!h || detail.isLoading || detail.isPlaceholderData}
+            filters={[
+              ['Dates', `${label} (${subtitle})`],
+              ['Item', item && itemName(item)],
+              ['Note', 'Grade C bills not included'],
+            ]}
+            build={() =>
+              h?.suppliers.length
+                ? [
+                    sheet(w.parties, h.suppliers, [
+                      { title: side === 'purchase' ? 'Supplier' : 'Buyer', value: (s) => s.name },
+                      { title: 'Bills', value: (s) => s.bills, kind: 'count' },
+                      { title: `Quantity (${unitWord(unit)})`, value: (s) => s.qty, kind: 'qty' },
+                      { title: 'Amount (₹)', value: (s) => s.amount, kind: 'money' },
+                      { title: 'Their average (₹)', value: (s) => s.avg_rate, kind: 'money' },
+                      { title: 'vs average %', value: (s) => s.diff_pct, kind: 'percent' },
+                      { title: 'Lowest (₹)', value: (s) => s.min_rate, kind: 'money' },
+                      { title: 'Highest (₹)', value: (s) => s.max_rate, kind: 'money' },
+                      { title: 'Last rate (₹)', value: (s) => s.last_rate, kind: 'money' },
+                      { title: 'Last bill', value: (s) => s.last_date, kind: 'date' },
+                      { title: side === 'purchase' ? 'Saving (₹)' : 'Extra earned (₹)', value: (s) => s.saving, kind: 'money' },
+                      { title: 'ROI %', value: (s) => s.roi_pct, kind: 'percent' },
+                    ]),
+                    sheet('Price history', h.series, [
+                      { title: 'Period from', value: (p) => p.period, kind: 'date' },
+                      { title: 'Average (₹)', value: (p) => p.avg_rate, kind: 'money' },
+                      { title: `Quantity (${unitWord(unit)})`, value: (p) => p.qty, kind: 'qty' },
+                      ...h.suppliers.map((s) => ({ title: `${s.name} (₹)`, value: (p: PricePoint) => p.suppliers[s.supplier_id], kind: 'money' as const })),
+                    ]),
+                  ]
+                : []
+            }
+          />
+        }
       />
 
       <div className={right ? 'grid grid-2' : 'grid'}>
