@@ -39,6 +39,7 @@ export const API_ROUTES = {
     resetPassword: (id: number) => `/users/${id}/reset-password`,
   },
   auditLogs: '/audit-logs',
+  exports: '/exports',
   entries: {
     list: '/entries',
     create: entryCollection,

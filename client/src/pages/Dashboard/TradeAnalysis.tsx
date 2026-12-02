@@ -19,6 +19,7 @@ import {
   StackedColumnChart,
   type ScatterGroup,
 } from '../../charts'
+import ExportButton from '../../components/ExportButton'
 import { HintButton, SectionTitle } from '../../components/ui'
 import { itemName, itemsOfCompanies, type Unit } from '../../data/catalog'
 import { avgRate, useTradeAnalysis, type PartyRow, type TradeView } from '../../hooks/queries/reports'
@@ -28,8 +29,9 @@ import { usePeriod } from '../../hooks/usePeriod'
 import type { Grade } from '../../types/entries'
 import type { Bucket, TradeSide } from '../../types/reports'
 import { formatDate, formatINR, formatINRShort, formatPercent, formatQty, formatRateIn, formatKg } from '../../utils/format'
-import { bucketLabels, periodLabel, type DateRange } from '../../utils/period'
+import { bucketLabels, periodLabel, rangeSubtitle, type DateRange } from '../../utils/period'
 import AnalysisFilters from './AnalysisFilters'
+import { tradeSheets } from './tradeSheets'
 
 /** Words for each side, so one screen serves purchases and sales. */
 const WORDS = {
@@ -180,6 +182,22 @@ export default function TradeAnalysis({ grouping, children }: { grouping: Groupi
           <span style={{ display: 'inline-flex', alignItems: 'center' }}>
             Buying and selling analysis <AnalysisHint />
           </span>
+        }
+        extra={
+          <ExportButton
+            name={`${w.title} analysis`}
+            loading={!v || q.isLoading || q.isRefreshing}
+            filters={[
+              ['Dates', rangeSubtitle(f.filters.range)],
+              ['Grouped', bucketLabels[f.filters.bucket]],
+              [w.item, f.filters.item ? itemName(f.filters.item) : `All ${w.items}`],
+              ['Grade', f.filters.grades.join(', ')],
+              [w.parties, partyIds.length ? all.view?.parties.filter((p) => partyIds.includes(p.party_id)).map((p) => p.name).join(', ') : 'All'],
+              ['All grades sheet', 'Shows every grade, whatever the grade filter.'],
+              ['Bills sheet', v?.item && v.billsTruncated && 'Only the latest 1,500 bills.'],
+            ]}
+            build={() => (v ? tradeSheets(v, w.party, w.parties) : [])}
+          />
         }
       />
 

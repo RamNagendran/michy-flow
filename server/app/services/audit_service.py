@@ -83,6 +83,7 @@ AREAS: dict[str, Any] = {
     "sign_in": AuditLog.action.in_(_SIGN_IN),
     "companies": AuditLog.entity_type == "company",
     "items": AuditLog.entity_type.in_(("item", "company_type")),
+    "exports": AuditLog.entity_type == "export",
 }
 
 

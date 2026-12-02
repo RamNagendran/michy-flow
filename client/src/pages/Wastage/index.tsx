@@ -3,6 +3,7 @@ import { Button, Skeleton, Space, Table } from 'antd'
 import { AuditOutlined, CalendarOutlined, CheckCircleOutlined, FieldTimeOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import WastageChart from '../../components/charts/WastageChart'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { HintButton, PageHeader, SectionTitle } from '../../components/ui'
 import { itemName } from '../../data/catalog'
@@ -18,6 +19,7 @@ import ApproveModal from './ApproveModal'
 import MonthDrawer from './MonthDrawer'
 import MonthTable from './MonthTable'
 import StockCheckModal from './StockCheckModal'
+import { monthSheet, stockCheckSheet } from './wastageSheets'
 import { approvable } from './wastageMeta'
 
 function Card({ icon, tone, label, value, sub, action, loading }: { icon: React.ReactNode; tone: string; label: string; value: React.ReactNode; sub: React.ReactNode; action?: React.ReactNode; loading?: boolean }) {
@@ -87,6 +89,12 @@ export default function Wastage() {
               <p>After approval, production for that month is locked. Only the Super Admin can change wastage.</p>
               <p>Stock count: raw material found missing is added to that month's wastage. The count already took it out of stock, so approval does not take it out again.</p>
             </HintButton>
+            <ExportButton
+              name="Wastage"
+              loading={monthsLoading || checksLoading || months.isPlaceholderData}
+              filters={[['Months', `${dayjs(from).format('MMM YYYY')} – ${dayjs().format('MMM YYYY')}`]]}
+              build={() => [monthSheet(all), stockCheckSheet(checks.data ?? [])]}
+            />
           </Space>
         }
       />

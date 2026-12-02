@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Table } from 'antd'
 import { CompaniesTotalCard, CompanyBadge, CompanyCard, StockFigure } from '../../components/CompanyCards'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { Formula, PageHeader, SectionTitle } from '../../components/ui'
 import { itemName, itemColor } from '../../data/catalog'
@@ -10,6 +11,9 @@ import type { CompanyRef } from '../../types/auth'
 import type { StockLine, StockSection } from '../../types/entries'
 import { formatINRShort, formatKg, formatQty } from '../../utils/format'
 import { periodLabels } from '../../utils/period'
+import { sheet } from '../../utils/excel'
+import { stockSheet } from '../../utils/reportSheets'
+import { activeLines } from '../../utils/stock'
 
 const zero: StockLine = { item: '', grade: 'A', unit: 'kg', counted_adjustment: 0, wastage_adjustment: 0, provisional: { in_qty: 0, out_qty: 0, balance: 0 }, confirmed: { in_qty: 0, out_qty: 0, balance: 0 } }
 const dot = (item: string) => <span className="legend-dot" style={{ background: itemColor(item) }} />
@@ -34,7 +38,7 @@ function Matrix({ items, companies, lineFor, total }: { items: string[]; compani
 export default function StockOverview() {
   const navigate = useNavigate()
   const mobile = useIsMobile()
-  const { scope, period, stocks, raw, output, books, summaries } = useCompanyData()
+  const { scope, period, stocks, raw, output, books, summaries, isLoading } = useCompanyData()
   const several = scope.length > 1
   const find = (lines: StockLine[] | undefined, item: string) => lines?.find((l) => l.item === item) ?? zero
   // The server sends each company type's items; keep the ones anybody in view has touched.
@@ -53,6 +57,30 @@ export default function StockOverview() {
       <PageHeader
         title="Stock by company"
         subtitle="Stock is kept separately for each grade. Oil is in litres. The big number is what the Manager has approved. The small number is what Finance has also approved."
+        extra={
+          <ExportButton
+            name="Stock"
+            loading={isLoading}
+            filters={[
+              ['Stock', 'As of today. The dates do not change it.'],
+              ['Movement dates', periodLabels[period]],
+            ]}
+            build={() => [
+              stockSheet('Grade A raw material', activeLines(raw)),
+              stockSheet('Grade A output', output),
+              ...(bookItems.length ? [stockSheet('Grade C', activeLines(books))] : []),
+              sheet('Movement', scope.flatMap((c) => (summaries.has(c.id) ? [{ name: c.name, s: summaries.get(c.id)! }] : [])), [
+                { title: 'Company', value: (c) => c.name },
+                { title: 'Grade A purchases (kg)', value: (c) => c.s.purchases.by_grade[0].qty_kg + c.s.purchases.by_grade[1].qty_kg, kind: 'qty' },
+                { title: 'Grade B sold (kg)', value: (c) => c.s.sales.by_grade[1].qty_kg, kind: 'qty' },
+                { title: 'Sent to production (kg)', value: (c) => c.s.production.input_kg, kind: 'qty' },
+                { title: 'Output produced (kg)', value: (c) => c.s.production.output_kg, kind: 'qty' },
+                { title: 'Wastage (kg)', value: (c) => c.s.production.wastage_kg, kind: 'qty' },
+                { title: 'Purchase cost (₹)', value: (c) => c.s.purchases.amount, kind: 'money' },
+              ]),
+            ]}
+          />
+        }
       />
 
       <div className="grid grid-4 company-grid">

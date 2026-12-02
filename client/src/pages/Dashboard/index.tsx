@@ -6,9 +6,10 @@ import dayjs from 'dayjs'
 import { HintButton, KpiCard, PageHeader, SectionTitle } from '../../components/ui'
 import { statusMeta } from '../../utils/entryStatus'
 import { companyItems, itemName, processOf } from '../../data/catalog'
+import ExportButton from '../../components/ExportButton'
 import { CompanyBadge } from '../../components/CompanyCards'
 import OilKpiPanel from '../../components/charts/OilKpiPanel'
-import { useOilKpi, useTradeAnalysis } from '../../hooks/queries/reports'
+import { useOilKpi, useTradeAnalysis, useTrends } from '../../hooks/queries/reports'
 import { useEntries } from '../../hooks/queries/entries'
 import { useAccess } from '../../hooks/useAccess'
 import { useAuth } from '../../hooks/useAuth'
@@ -17,7 +18,8 @@ import { useCompanyData } from '../../hooks/useCompanyData'
 import { useQueueCounts } from '../../hooks/useQueueCounts'
 import { brand, seriesColors } from '../../styles/theme'
 import { formatDateShort, formatINRShort, formatPercent, formatKg, formatQty } from '../../utils/format'
-import { bucketFor, periodLabels, rangeSubtitle } from '../../utils/period'
+import { bucketFor, bucketLabels, periodLabels, rangeSubtitle } from '../../utils/period'
+import { gradeSheet, itemTotalsSheet, oilSheets, producedSheet, stockSheet, summarySheet, trendSheet } from '../../utils/reportSheets'
 import { firstName } from '../../utils/user'
 import DashboardCharts from './DashboardCharts'
 import StockNow from './StockNow'
@@ -64,7 +66,7 @@ export default function Dashboard() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { activeAccess, can } = useAccess()
-  const { scope, period, range, total: t } = useCompanyData()
+  const { scope, period, range, total: t, raw, output, isLoading } = useCompanyData()
   // The one company every figure below belongs to.
   const company = activeAccess?.company
   // The header period's buying and selling, for stock values and "vs before" (the analysis below starts from the same figures).
@@ -78,6 +80,9 @@ export default function Dashboard() {
   const oilIds = useMemo(() => scope.filter((c) => can('view_oil_kpi', c.id) && companyItems(c).outputs.some((o) => o.id === 'oil')).map((c) => c.id), [scope, can])
   const oil = useOilKpi(oilIds, range)
   const grouping = useChartGrouping()
+  // For the export: the same series the charts below show (shared, not asked for twice).
+  const trendIds = useMemo(() => scope.filter((c) => can('view_all_entries', c.id)).map((c) => c.id), [scope, can])
+  const trends = useTrends(trendIds, range, grouping.bucket)
   const hour = dayjs().hour()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
@@ -128,6 +133,32 @@ export default function Dashboard() {
               </div>
             </div>
           )
+        }
+        extra={
+          <ExportButton
+            name="Dashboard"
+            loading={isLoading || !t || trends.isLoading || trends.isRefreshing || oil.isLoading || oil.isRefreshing}
+            filters={[
+              ['Dates', `${periodLabels[period]} (${rangeSubtitle(range)})`],
+              ['Grouped', bucketLabels[grouping.bucket]],
+              ['Stock', 'As of today. The dates do not change it.'],
+            ]}
+            build={() =>
+              t
+                ? [
+                    summarySheet(t),
+                    stockSheet('Stock · raw material', raw),
+                    stockSheet('Stock · ready to sell', output),
+                    trendSheet(trends.series),
+                    itemTotalsSheet('Purchases by item', t.purchases),
+                    itemTotalsSheet('Sales by item', t.sales),
+                    producedSheet(t),
+                    gradeSheet(t),
+                    ...oilSheets(oil.kpi),
+                  ]
+                : []
+            }
+          />
         }
       />
 

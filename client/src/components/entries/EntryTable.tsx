@@ -3,8 +3,9 @@ import { DatePicker, Input, Pagination, Select, Table, Tag, Tooltip } from 'antd
 import { SearchOutlined, WarningFilled } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { Dayjs } from 'dayjs'
-import { WASTAGE_ALERT_PCT } from '../../data/catalog'
+import { itemName, WASTAGE_ALERT_PCT } from '../../data/catalog'
 import { useEntries } from '../../hooks/queries/entries'
+import { useExport, type ExportSpec } from '../../hooks/useExport'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { FilterButton, FilterChips, FilterField, FilterSheet, type FilterChip } from '../FilterSheet'
 import type { Company } from '../../types/auth'
@@ -12,7 +13,11 @@ import type { EntryRow, EntryStatus, EntryType, EscalatedTo, Grade } from '../..
 import { formatDate, formatINR, formatKg, formatPercent, formatQty, formatRateIn } from '../../utils/format'
 import { GradeTag, SourceTag, StatusTag } from '../ui'
 import { GRADES } from '../../data/grades'
+import { fetchAll } from '../../services/fetchAll'
+import { API_ROUTES } from '../../utils/apiRoutes'
 import { statusMeta } from '../../utils/entryStatus'
+import ExportButton from '../ExportButton'
+import { entryListName, entrySheet } from './entrySheet'
 import EntryCards, { Item } from './EntryCards'
 import { typeMeta } from './typeMeta'
 import EntryDrawer, { type EntryRef } from './EntryDrawer'
@@ -184,6 +189,21 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
     <Input prefix={<SearchOutlined className="faint" />} placeholder="Search reference, bill no. or party" style={mobile ? { flex: 1, minWidth: 0 } : { width: 280 }} allowClear value={q} onChange={(e) => reset(setQ)(e.target.value)} />
   )
   const count = <Tag style={{ marginInlineEnd: 0 }}>{entries.data?.total ?? 0} entries</Tag>
+  // Every entry the filters match, not only this page.
+  const exportSpec: ExportSpec = {
+    name: entryListName(types),
+    build: async () => [entrySheet(types, await fetchAll<EntryRow>(API_ROUTES.entries.list, query, (r) => `${r.type}-${r.id}`))],
+    filters: [
+      ['Status', (statuses ?? (status ? [status] : [])).map((s) => statusMeta[s].label).join(', ')],
+      ['Sent back to', escalatedTo && (escalatedTo === 'incharge' ? 'In-charge' : 'Manager')],
+      ['Grade', grade && `Grade ${grade}`],
+      ['Item', item && itemName(item)],
+      ['Party', partyId ? entries.data?.items[0]?.party_name : null],
+      ['Search', q.trim()],
+      ['Dates', range?.[0] && range[1] && `${range[0].format('DD MMM YYYY')} – ${range[1].format('DD MMM YYYY')}`],
+    ],
+  }
+  const canExport = useExport(exportSpec).allowed
   // On a phone: filters in use as chips; the pickers themselves are in the sheet.
   const chips: FilterChip[] = [
     showStatus && status && { key: 'status', label: statusMeta[status].label, clear: () => reset(setStatus)(undefined) },
@@ -207,6 +227,12 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
           <DatePicker.RangePicker format="DD MMM YYYY" value={range} onChange={reset(setRange)} />
           <div style={{ flex: 1 }} />
           {count}
+          <ExportButton {...exportSpec} />
+        </div>
+      )}
+      {compact && canExport && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', padding: 12 }}>
+          <ExportButton {...exportSpec} size="small" />
         </div>
       )}
       {!compact && mobile && (
@@ -215,7 +241,15 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
             {search}
             <FilterButton label="Status & dates" count={chips.length} onClick={() => setSheetOpen(true)} />
           </div>
-          <FilterChips chips={chips} extra={count} />
+          <FilterChips
+            chips={chips}
+            extra={
+              <>
+                {count}
+                <ExportButton {...exportSpec} size="small" />
+              </>
+            }
+          />
           <FilterSheet title="Status & dates" open={sheetOpen} onClose={() => setSheetOpen(false)} onReset={clearFilters} canReset={chips.length > 0}>
             {showStatus && (
               <FilterField label="Status">

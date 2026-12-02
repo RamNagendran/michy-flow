@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Segmented, Switch, Table, Tag } from 'antd'
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { PageHeader } from '../../components/ui'
 import { useParties, useSaveParty } from '../../hooks/queries/parties'
+import { useMachines, useOperators } from '../../hooks/queries/plant'
 import { useAccess } from '../../hooks/useAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { errorMessage } from '../../services/apiError'
 import type { Machine, Operator, Party, PartyInput, PartyKind } from '../../types/entries'
 import { requiredMark } from '../../utils/formMarks'
 import { gstinRule, normaliseGstin } from '../../utils/gstin'
+import { filterMachines, filterOperators, machineSheet, operatorSheet, partySheet } from './partySheets'
 import { MachineModal, MachinesTable, OperatorModal, OperatorsTable } from './PlantLists'
 
 type Tab = PartyKind | 'operator' | 'machine'
@@ -83,6 +86,8 @@ export default function Parties() {
   const isParty = tab === 'supplier' || tab === 'buyer'
   const kind: PartyKind = tab === 'buyer' ? 'buyer' : 'supplier'
   const parties = useParties(isParty ? current?.id : undefined, kind)
+  const operators = useOperators(tab === 'operator' ? current?.id : undefined)
+  const machines = useMachines(tab === 'machine' ? current?.id : undefined)
   const canManage = !!current && (isParty ? can('manage_parties', current.id) : canPlant)
   const tabs = TABS.filter((t) => seesPlant || t.value === 'supplier' || t.value === 'buyer')
   const meta = TABS.find((t) => t.value === tab)!
@@ -109,6 +114,13 @@ export default function Parties() {
         <div style={{ display: 'flex', gap: 10, padding: 16, flexWrap: 'wrap', alignItems: 'center' }}>
           <Segmented<Tab> block={mobile} value={tab} onChange={setTab} options={tabs.map((t) => ({ value: t.value, label: t.label }))} style={mobile ? { width: '100%' } : undefined} />
           <Input prefix={<SearchOutlined className="faint" />} placeholder={meta.search} allowClear value={q} onChange={(e) => setQ(e.target.value)} style={{ width: mobile ? '100%' : 260 }} />
+          {!mobile && <div style={{ flex: 1 }} />}
+          <ExportButton
+            name={meta.label}
+            loading={isParty ? !parties.data : tab === 'operator' ? !operators.data : !machines.data}
+            filters={[['Search', q.trim()]]}
+            build={() => [tab === 'operator' ? operatorSheet(filterOperators(operators.data, q)) : tab === 'machine' ? machineSheet(filterMachines(machines.data, q)) : partySheet(meta.label, rows)]}
+          />
         </div>
         {tab === 'operator' && current && <OperatorsTable companyId={current.id} q={q} onEdit={canPlant ? setEditingOperator : undefined} />}
         {tab === 'machine' && current && <MachinesTable companyId={current.id} q={q} onEdit={canPlant ? setEditingMachine : undefined} />}

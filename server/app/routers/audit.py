@@ -18,11 +18,19 @@ router = APIRouter(prefix="/audit-logs", tags=["audit"])
 @router.get("", response_model=Paginated[AuditLogRead])
 async def list_audit_logs(
     page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=200),
+    page_size: int = Query(50, ge=1, le=1000),  # exports read big pages
     company_id: int | None = Query(None, gt=0),
     entity_type: str | None = Query(None, max_length=50),
     area: Literal[
-        "entries", "wastage", "parties", "documents", "people", "sign_in", "companies", "items"
+        "entries",
+        "wastage",
+        "parties",
+        "documents",
+        "people",
+        "sign_in",
+        "companies",
+        "items",
+        "exports",
     ]
     | None = None,
     actor_id: int | None = Query(None, gt=0),

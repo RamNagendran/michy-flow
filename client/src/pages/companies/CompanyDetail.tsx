@@ -4,6 +4,7 @@ import { Button, Segmented, Skeleton, Tabs, Tag } from 'antd'
 import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons'
 import { CompanyBadge, StockFigure } from '../../components/CompanyCards'
 import { activeLines } from '../../utils/stock'
+import ExportButton from '../../components/ExportButton'
 import EntryTable from '../../components/entries/EntryTable'
 import { PageHeader, SectionTitle } from '../../components/ui'
 import { itemName, processOf, itemColor } from '../../data/catalog'
@@ -14,7 +15,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { usePeriod } from '../../hooks/usePeriod'
 import type { EntryType, StockLine } from '../../types/entries'
 import { formatINRShort, formatPercent, formatQty, formatKg } from '../../utils/format'
-import { periodLabels } from '../../utils/period'
+import { gradeSheet, stockSheet, summarySheet } from '../../utils/reportSheets'
+import { periodLabels, rangeSubtitle } from '../../utils/period'
 import { roleColor } from '../../utils/permissions'
 import { accessRoleLabel } from '../../utils/user'
 
@@ -108,6 +110,16 @@ export default function CompanyDetail() {
         subtitle={[processOf(company.category).summary, company.city].filter(Boolean).join(' · ')}
         extra={
           <>
+            <ExportButton
+              name="Company summary"
+              size="large"
+              loading={!stock || !t}
+              filters={[
+                ['Dates', `${periodLabels[period]} (${rangeSubtitle(range)})`],
+                ['Stock', 'As of today. The dates do not change it.'],
+              ]}
+              build={() => (stock && t ? [summarySheet(t), gradeSheet(t), stockSheet('Raw material', activeLines(stock.raw)), stockSheet('Output', activeLines(stock.output))] : [])}
+            />
             {can('enter_purchase') && (
               <Button size="large" icon={<PlusOutlined />} onClick={() => navigate('/purchases/new')}>
                 Purchase

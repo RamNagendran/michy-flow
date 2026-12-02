@@ -1,14 +1,18 @@
 import { useMemo } from 'react'
 import OilKpiPanel from '../../components/charts/OilKpiPanel'
 import { MoneyTrend, ProductionTrend } from '../../components/charts/TrendCharts'
+import ExportButton from '../../components/ExportButton'
 import { PageHeader, SectionTitle } from '../../components/ui'
 import { companyItems, WASTAGE_ALERT_PCT } from '../../data/catalog'
-import { useOilKpi, useTrends } from '../../hooks/queries/reports'
+import { useOilKpi, useProductionReport, useTrends } from '../../hooks/queries/reports'
 import { useAccess } from '../../hooks/useAccess'
 import { usePeriod } from '../../hooks/usePeriod'
 import { useReportCompany } from '../../hooks/useReportCompany'
 import type { TrendPoint } from '../../types/reports'
 import { formatINRShort, formatPercent, formatKg } from '../../utils/format'
+import { figures } from '../../utils/excel'
+import { oilSheets, shiftSheet, trendSheet } from '../../utils/reportSheets'
+import { bucketLabels } from '../../utils/period'
 import ProductionEfficiency from './ProductionEfficiency'
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
@@ -48,11 +52,38 @@ export default function Reports() {
   const trends = useTrends(ids, range)
   const oil = useOilKpi(oilIds, range)
   const plant = useReportCompany('view_all_entries')
+  const shifts = useProductionReport(plant.company?.id, range)
   const t = useMemo(() => totals(trends.series), [trends.series])
 
   return (
     <div className="page">
-      <PageHeader title="Reports" subtitle={`${label} · ${subtitle} · ${scope[0]?.name ?? ''}`} />
+      <PageHeader
+        title="Reports"
+        subtitle={`${label} · ${subtitle} · ${scope[0]?.name ?? ''}`}
+        extra={
+          <ExportButton
+            name="Reports"
+            loading={trends.isLoading || trends.isRefreshing || oil.isLoading || oil.isRefreshing || shifts.isLoading || shifts.isPlaceholderData}
+            filters={[
+              ['Dates', `${label} (${subtitle})`],
+              ['Grouped', bucketLabels[trends.bucket]],
+            ]}
+            build={() => [
+              figures('Summary', [
+                ['Sales (₹)', t.sales, 'money'],
+                ['Purchases (₹)', t.purchases, 'money'],
+                ['Processed (kg)', t.processed, 'qty'],
+                ['Output (kg)', t.output, 'qty'],
+                ['Wastage (kg)', t.wastage, 'qty'],
+                ['Wastage %', t.wastagePct, 'percent'],
+              ]),
+              trendSheet(trends.series),
+              ...oilSheets(oil.kpi),
+              shiftSheet(shifts.data?.by_shift ?? []),
+            ]}
+          />
+        }
+      />
 
       <div className="grid grid-4 stagger">
         <Tile label="Sales" value={formatINRShort(t.sales)} />

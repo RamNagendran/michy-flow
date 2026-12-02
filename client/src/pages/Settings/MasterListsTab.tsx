@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { App, Button, Space, Table, Tag } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import ExportButton from '../../components/ExportButton'
 import MobileList from '../../components/MobileList'
 import { HintButton, SectionTitle } from '../../components/ui'
 import { processOf, type CatalogItem, type CatalogItemRow, type CompanyTypeRow } from '../../data/catalog'
 import { useCatalog, useDeleteItem, useDeleteType } from '../../hooks/queries/catalog'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { itemSheet, typeSheet } from './settingsSheets'
 import { ItemModal, TypeModal } from './CatalogModals'
 
 const Chip = ({ item }: { item: CatalogItem }) => (
@@ -65,6 +67,7 @@ export function ProductsTab() {
               <p>Once an item is used in any entry, company or type, its kind, unit and stock setting are locked and it cannot be deleted. You can still rename it or change its colour.</p>
               <p>A type cannot be deleted while a company uses it.</p>
             </HintButton>
+            <ExportButton name="Company types and items" allCompanies loading={!catalog.data} build={() => (catalog.data ? [typeSheet(catalog.data.types), itemSheet(catalog.data.items)] : [])} />
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setType('new')}>
               Add company type
             </Button>
