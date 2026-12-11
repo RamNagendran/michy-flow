@@ -65,28 +65,13 @@ export default function ImportGradeTabs({ company, active, onActive }: Props) {
             const part = byGrade.get(grade)
             return {
               key: String(i),
-              label: (
-                <span style={{ fontWeight: 700 }}>
-                  {name}
-                  {!part && (
-                    <span className="faint" style={{ fontWeight: 500 }}>
-                      {' '}
-                      · empty
-                    </span>
-                  )}
-                </span>
-              ),
+              label: <span style={{ fontWeight: 700 }}>{name}</span>,
               forceRender: true,
               children: (
                 <div style={{ paddingTop: 4 }}>
                   <Form.Item name={[f.name, 'grade']} hidden>
                     <Select />
                   </Form.Item>
-                  {i > 0 && !part && (
-                    <div className="faint" style={{ fontSize: 13, marginBottom: 12 }}>
-                      Leave empty if all the goods are {gradeInfo(lines[0]?.grade ?? 'A').name}. To move some here, enter their quantity and containers, then take them off {gradeInfo(lines[0]?.grade ?? 'A').name}.
-                    </div>
-                  )}
                   <Form.Item label={grade === 'C' ? 'Item' : 'Raw material'} name={[f.name, 'item']} rules={[itemRule(i)]} dependencies={[['lines', i, 'qty']]}>
                     <Select
                       allowClear
@@ -105,8 +90,13 @@ export default function ImportGradeTabs({ company, active, onActive }: Props) {
                     <VehicleNumbersInput />
                   </Form.Item>
                   <div className="grid grid-2" style={{ columnGap: 16, rowGap: 0 }}>
-                    <Form.Item label={`${name} quantity (kg)`} name={[f.name, 'qty']} rules={[qtyRule(i)]}>
-                      <InputNumber<number> style={{ width: '100%' }} placeholder={i > 0 ? 'Leave empty if none' : 'e.g. 20,000'} {...qtyInputProps('kg')} />
+                    <Form.Item
+                      label={`${name} quantity (kg)`}
+                      name={[f.name, 'qty']}
+                      rules={[qtyRule(i)]}
+                      tooltip={i > 0 ? `Only if some goods are ${name}. Take the same quantity and containers off ${gradeInfo(lines[0]?.grade ?? 'A').name}.` : undefined}
+                    >
+                      <InputNumber<number> style={{ width: '100%' }} placeholder="e.g. 20,000" {...qtyInputProps('kg')} />
                     </Form.Item>
                     <Form.Item label={`${name} amount`} tooltip="Quantity × the bill's rate per kg. Worked out for you.">
                       <div className="num strong" style={{ fontSize: 16, padding: '8px 0' }}>
