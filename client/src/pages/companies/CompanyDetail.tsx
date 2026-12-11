@@ -14,7 +14,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { usePeriod } from '../../hooks/usePeriod'
 import type { EntryType, StockLine } from '../../types/entries'
-import { formatINRShort, formatPercent, formatQty, formatKg } from '../../utils/format'
+import { formatINRShort, formatKgAndL, formatPercent, formatQty, formatKg } from '../../utils/format'
 import { gradeSheet, stockSheet, summarySheet } from '../../utils/reportSheets'
 import { periodLabels, rangeSubtitle } from '../../utils/period'
 import { roleColor } from '../../utils/permissions'
@@ -141,9 +141,9 @@ export default function CompanyDetail() {
 
       {t && (
         <div className="grid grid-4" style={{ marginBottom: 8 }}>
-          <Stat label={`Purchased · ${periodLabels[period].toLowerCase()}`} value={formatINRShort(t.purchases.amount)} sub={`${formatKg(t.purchases.qty_kg)} · ${t.purchases.count} bills`} />
+          <Stat label={`Purchased · ${periodLabels[period].toLowerCase()}`} value={formatKgAndL(t.purchases.qty_kg, t.purchases.qty_l)} sub={`${formatINRShort(t.purchases.amount)} · ${t.purchases.count} bills`} />
           <Stat label="Processed" value={formatKg(t.production.input_kg)} sub={`${formatKg(t.production.output_kg)} out · ${formatPercent(t.production.input_kg ? (t.production.wastage_kg / t.production.input_kg) * 100 : 0)} wastage`} />
-          <Stat label="Sold" value={formatINRShort(t.sales.amount)} sub={`${formatKg(t.sales.qty_kg)} · ${t.sales.count} invoices`} />
+          <Stat label="Sold" value={formatKgAndL(t.sales.qty_kg, t.sales.qty_l)} sub={`${formatINRShort(t.sales.amount)} · ${t.sales.count} invoices`} />
           <Stat label="Not final yet" value={t.queue.pending + t.queue.approved + t.queue.change_requested} sub={`${t.queue.pending} Manager · ${t.queue.approved} Finance · ${t.queue.change_requested} Super Admin`} />
         </div>
       )}

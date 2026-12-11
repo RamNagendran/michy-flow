@@ -1,6 +1,6 @@
 import EntryListPage from '../../components/entries/EntryListPage'
 import { itemName } from '../../data/catalog'
-import { formatINRShort, formatQty } from '../../utils/format'
+import { formatINRShort, formatKgAndL, formatQty } from '../../utils/format'
 
 export default function SalesList() {
   return (
@@ -12,11 +12,11 @@ export default function SalesList() {
       newLabel="Record a sale"
       enter="enter_sales"
       kpis={(t) => {
-        // The three items that brought in the most in the period.
-        const top = [...t.sales.by_item].sort((a, b) => b.amount - a.amount).slice(0, 3)
+        // Quantity first, money second. The three items sold most in the period.
+        const top = [...t.sales.by_item].sort((a, b) => b.qty - a.qty).slice(0, 3)
         return [
-          { label: 'Sales', value: formatINRShort(t.sales.amount), sub: `${t.sales.count} invoices · ${formatINRShort(t.sales.verified_amount)} verified` },
-          ...top.map((i) => ({ label: `${itemName(i.item)} sold`, value: formatINRShort(i.amount), sub: formatQty(i.qty, i.unit) })),
+          { label: 'Sold', value: formatKgAndL(t.sales.qty_kg, t.sales.qty_l), sub: `${formatINRShort(t.sales.amount)} · ${t.sales.count} invoices` },
+          ...top.map((i) => ({ label: `${itemName(i.item)} sold`, value: formatQty(i.qty, i.unit), sub: formatINRShort(i.amount) })),
           ...Array.from({ length: 3 - top.length }, () => ({ label: 'No other sales', value: '—', sub: 'nothing sold' })),
         ]
       }}

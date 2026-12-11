@@ -29,6 +29,9 @@ export const formatINRShort = (value: number) => {
 /** 12,400 kg */
 export const formatKg = (kg: number) => `${inr.format(Math.round(kg))} kg`
 
+/** 57,340 kg + 1,200 litres: a total that may hold oil in litres. */
+export const formatKgAndL = (kg: number, l = 0) => (l ? `${formatKg(kg)} + ${inr.format(Math.round(l))} litres` : formatKg(kg))
+
 const kgOneDecimal = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 })
 /** 9.8 kg: for small weights like wastage, where rounding to whole kg hides the figure. */
 export const formatKgFine = (kg: number) => `${kgOneDecimal.format(kg)} kg`
