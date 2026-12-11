@@ -124,7 +124,8 @@ class Purchase(WorkflowMixin, Base):
 
     @classmethod
     def _extra_table_args(cls) -> tuple:
-        # The same supplier bill cannot be entered twice (deleted entries don't count).
+        # The same supplier bill cannot be entered twice (deleted entries don't count). An
+        # import bill with goods of two grades is saved as one entry per grade.
         return (
             _grade_check(),
             Index(
@@ -132,6 +133,7 @@ class Purchase(WorkflowMixin, Base):
                 "company_id",
                 "supplier_id",
                 text("upper(invoice_no)"),
+                "grade",
                 unique=True,
                 postgresql_where=text("deleted_at IS NULL AND status <> 'rejected'"),
             ),

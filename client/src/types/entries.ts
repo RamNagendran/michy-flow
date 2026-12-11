@@ -42,6 +42,8 @@ export interface EntryRow {
   created_at: string
   /** Purchases: the supplier's debit notes not yet settled. */
   open_debit_notes: number
+  /** Purchases: how many entries (one per grade) its bill was saved as. */
+  bill_lines: number
 }
 
 export interface EntryEvent {

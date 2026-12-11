@@ -9,6 +9,7 @@ from sqlalchemy import (
     Numeric,
     String,
     and_,
+    case,
     cast,
     false,
     func,
@@ -58,6 +59,24 @@ class EntryFilters:
     party_id: int | None = None
 
 
+def _bill_lines():  # noqa: ANN202
+    """How many live entries (one per grade) the purchase's bill was saved as. A rejected
+    entry has left its bill, so it stands alone."""
+    other = aliased(Purchase)
+    count = (
+        select(func.count())
+        .where(
+            other.company_id == Purchase.company_id,
+            other.supplier_id == Purchase.supplier_id,
+            func.upper(other.invoice_no) == func.upper(Purchase.invoice_no),
+            other.deleted_at.is_(None),
+            other.status != EntryStatus.REJECTED,
+        )
+        .scalar_subquery()
+    )
+    return case((Purchase.status == EntryStatus.REJECTED, 1), else_=count)
+
+
 def _rows_purchases():  # noqa: ANN202
     return select(
         literal(EntryType.PURCHASE.value, String).label("type"),
@@ -70,6 +89,7 @@ def _rows_purchases():  # noqa: ANN202
         Purchase.escalated_to,
         Purchase.supplier_id.label("party_id"),
         debit_note_service.open_count_column(Purchase).label("open_debit_notes"),
+        _bill_lines().label("bill_lines"),
     ).join(Party, Party.id == Purchase.supplier_id).where(
         Purchase.deleted_at.is_(None)
     )  # fmt: skip
@@ -87,6 +107,7 @@ def _rows_sales():  # noqa: ANN202
         Sale.escalated_to,
         Sale.buyer_id.label("party_id"),
         literal(0, Integer).label("open_debit_notes"),
+        literal(1, Integer).label("bill_lines"),
     ).join(Party, Party.id == Sale.buyer_id).where(Sale.deleted_at.is_(None))  # fmt: skip
 
 
@@ -105,6 +126,7 @@ def _rows_production():  # noqa: ANN202
         Production.escalated_to,
         cast(null(), Integer).label("party_id"),
         literal(0, Integer).label("open_debit_notes"),
+        literal(1, Integer).label("bill_lines"),
     ).where(Production.deleted_at.is_(None))  # fmt: skip
 
 

@@ -551,3 +551,16 @@ body {
   .ant-picker-dropdown .ant-picker-panels { flex-direction: column; }
   .ant-picker-dropdown .ant-picker-presets ul { display: flex; flex-wrap: wrap; gap: 4px; height: auto; }
 }
+
+/* A purchase bill saved as one entry per grade: a bill row with its grades under it, joined by tree lines. */
+.bill-row > td { background: #fafaff; }
+.bill-row > td:first-child { box-shadow: inset 3px 0 0 #8b7cf0; }
+.bill-line-row > td { background: #fdfdff; }
+.bill-line-row > td:first-child { position: relative; }
+.bill-line-row > td:first-child::before { content: ''; position: absolute; left: 24px; top: 0; bottom: 50%; width: 12px; border-left: 2px solid #c9c2f6; border-bottom: 2px solid #c9c2f6; border-bottom-left-radius: 6px; }
+.bill-line-row:not(.last) > td:first-child::after { content: ''; position: absolute; left: 24px; top: 50%; bottom: 0; border-left: 2px solid #c9c2f6; }
+.bill-chip { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11.5px; font-weight: 800; border-radius: 999px; padding: 1px 9px; background: #f0eefe; color: #5b4bdb; white-space: nowrap; }
+/* Phone: the bill's grade cards inside one bill card. */
+.bill-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1.5px solid #dcd8fb; border-radius: 14px; background: #faf9ff; }
+.bill-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.bill-card .entry-card { border-left: 3px solid #c9c2f6; }

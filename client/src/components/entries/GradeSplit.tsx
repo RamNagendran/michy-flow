@@ -1,6 +1,6 @@
 import { gradeInfo, type TradeKind } from '../../data/grades'
 import type { GradeTotal } from '../../types/entries'
-import { formatINRShort, formatQty, formatKg } from '../../utils/format'
+import { formatINRShort, formatKgAndL } from '../../utils/format'
 
 /** Period totals split into Grade A, B and C. */
 export default function GradeSplit({ kind, totals }: { kind: TradeKind; totals: GradeTotal[] }) {
@@ -13,11 +13,12 @@ export default function GradeSplit({ kind, totals }: { kind: TradeKind; totals: 
             <div style={{ fontWeight: 800, color: g.fg, fontSize: 13 }}>
               {g.name}
             </div>
+            {/* Quantity first, money second. */}
             <div className="num strong" style={{ fontSize: 20, marginTop: 2 }}>
-              {formatINRShort(t.amount)}
+              {formatKgAndL(t.qty_kg, t.qty_l)}
             </div>
             <div className="faint" style={{ fontSize: 12.5 }}>
-              {t.grade === 'C' ? `${t.count} entries` : `${formatKg(t.qty_kg)}${t.qty_l ? ` + ${formatQty(t.qty_l, "L")}` : ""} · ${t.count} ${kind === 'purchase' ? 'bills' : 'invoices'}`}
+              {formatINRShort(t.amount)} · {t.count} {t.grade === 'C' ? 'entries' : kind === 'purchase' ? 'bills' : 'invoices'}
             </div>
           </div>
         )

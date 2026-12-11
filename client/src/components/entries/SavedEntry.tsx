@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useAccess } from '../../hooks/useAccess'
 import { itemName } from '../../data/catalog'
+import { gradeInfo } from '../../data/grades'
 import type { EntryDetail } from '../../types/entries'
 import { formatDate, formatINR, formatKg, formatKgFine, formatQty, formatRateIn } from '../../utils/format'
 import SavedResult from '../SavedResult'
@@ -10,7 +11,8 @@ const listPath = { purchase: '/purchases', sale: '/sales', production: '/product
 const what = { purchase: 'Purchase', sale: 'Sale', production: 'Production' }
 
 /** The "saved" screen after any new entry, showing where it is in the approval flow. */
-export default function SavedEntry({ entry, again }: { entry: EntryDetail; again: () => void }) {
+/** `also`: other grades saved with the same bill, each its own entry. */
+export default function SavedEntry({ entry, also = [], again }: { entry: EntryDetail; also?: EntryDetail[]; again: () => void }) {
   const navigate = useNavigate()
   const access = useAccess()
   const lines: [string, string][] =
@@ -27,13 +29,17 @@ export default function SavedEntry({ entry, again }: { entry: EntryDetail; again
       : [
           [entry.type === 'sale' ? 'Buyer' : 'Supplier', entry.party_name ?? '—'],
           ['Bill', `${entry.invoice_no} · ${formatDate(entry.entry_date)}`],
-          ['Quantity × rate', `${formatQty(entry.qty, entry.unit)} × ${formatRateIn(entry.rate ?? 0, entry.unit)}`],
-          ['Value', formatINR(entry.amount ?? 0)],
+          ...(also.length
+            ? [entry, ...also].map((e) => [`${e.ref_no} · ${gradeInfo(e.grade).name}`, `${formatQty(e.qty, e.unit)} · ${formatINR(e.amount ?? 0)}`] as [string, string])
+            : ([
+                ['Quantity × rate', `${formatQty(entry.qty, entry.unit)} × ${formatRateIn(entry.rate ?? 0, entry.unit)}`],
+                ['Value', formatINR(entry.amount ?? 0)],
+              ] as [string, string][])),
         ]
   const next = 'The Manager checks it next. Then Finance gives the final approval.'
   return (
     <SavedResult
-      title={`${what[entry.type]} saved`}
+      title={also.length ? `${also.length + 1} purchases saved, one per grade` : `${what[entry.type]} saved`}
       subtitle={
         <>
           Status: <b>{statusMeta[entry.status].label}</b>. {next}

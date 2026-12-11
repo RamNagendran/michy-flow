@@ -21,9 +21,12 @@ import SupplierDebitNotes from '../debitNotes/DebitNoteList'
 import { XField } from './ReviewField'
 import VehicleNumbersInput from '../entries/VehicleNumbersInput'
 import ImportPriceFields from '../entries/ImportPriceFields'
-import { rupeeRate, toImportFields, type ImportValues } from '../../utils/importPrice'
+import ImportGradeTabs from '../entries/ImportGradeTabs'
+import { rupeeRate, splitBill, startLines, toImportFields, totalQty, usedLines, type ImportLine, type ImportValues } from '../../utils/importPrice'
 
 type VerifyKey = 'party' | 'qty' | 'rate'
+/** An import's Bill of Entry figures with its grades. */
+type ImportBill = ImportValues & { lines: ImportLine[] }
 // Checks that stop saving. The others are warnings the person can accept.
 const BLOCKING = new Set(['math', 'total', 'party', 'stock', 'unit', 'gst_company', 'gst_party'])
 
@@ -93,7 +96,10 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
   const isPurchase = doc.kind === 'purchase'
   // A customs Bill of Entry: priced in its currency, from an overseas supplier.
   const isImport = isPurchase && p.origin === 'import'
-  const [importForm] = Form.useForm<ImportValues>()
+  const [importForm] = Form.useForm<ImportBill>()
+  // Imports: one tab per grade with its own containers and quantity. Bills never show grades.
+  const lines: ImportLine[] = Form.useWatch('lines', importForm) ?? []
+  const [activeLine, setActiveLine] = useState(0)
   const foreignAmount: number | undefined = Form.useWatch('foreignAmount', importForm)
   const assessableValue: number | undefined = Form.useWatch('assessableValue', importForm)
   const mawbNo: string | undefined = Form.useWatch('mawbNo', importForm)
@@ -146,7 +152,15 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
   const warnings = checks.filter((c) => !c.ok && !BLOCKING.has(c.key))
   const verifiedCount = Object.values(verified).filter(Boolean).length
   const importDone = !isImport || (!!foreignAmount && !!assessableValue && !!importCurrency && !!beNo?.trim() && !!mawbNo?.trim())
-  const complete = !!partyId && !!invoiceNo.trim() && !!item && qty > 0 && rate >= 0 && (!isPurchase || vehicleNos.length > 0) && importDone
+  // Imports: every grade filled in, no container in two grades, and the grades add up to the bill's weight.
+  const gradesQty = totalQty(lines)
+  const used = usedLines(lines)
+  const allContainers = used.flatMap((l) => l?.vehicleNos ?? [])
+  const gradesMatch = Math.abs(gradesQty - qty) < 0.001
+  const linesDone = used.length > 0 && used.every((l) => !!l?.item && (l.qty ?? 0) > 0 && !!l.vehicleNos?.length) && new Set(allContainers).size === allContainers.length && gradesMatch
+  const complete = isImport
+    ? !!partyId && !!invoiceNo.trim() && qty > 0 && importDone && linesDone
+    : !!partyId && !!invoiceNo.trim() && !!item && qty > 0 && rate >= 0 && (!isPurchase || vehicleNos.length > 0)
   const ready = complete && blocking.length === 0 && verifiedCount === 3 && !doc.duplicate_of
   const progress = Math.round(((checks.length - blocking.length) / checks.length) * 50 + (verifiedCount / 3) * 50)
   // The bill was in tonnes or kilolitres and has been converted.
@@ -264,9 +278,10 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                 <DatePicker value={dayjs(date)} onChange={(d) => d && setDate(d.format('YYYY-MM-DD'))} format="DD MMM YYYY" style={{ width: '100%' }} allowClear={false} disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
               </XField>
             </div>
-            {isPurchase && (
+            {/* An import's containers go in its grade tabs below. */}
+            {isPurchase && !isImport && (
               <div>
-                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{isImport ? 'Container or vehicle numbers' : 'Vehicle numbers'}</div>
+                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>Vehicle numbers</div>
                 <VehicleNumbersInput value={vehicleNos} onChange={setVehicleNos} />
               </div>
             )}
@@ -278,10 +293,13 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
             2. What and how much
           </div>
           <div style={{ display: 'grid', gap: 12 }}>
+            {!isImport && (
             <div>
               <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>Grade</div>
               <GradePicker value={grade} onChange={setGrade} only={isPurchase ? PURCHASE_GRADES : undefined} />
             </div>
+            )}
+            {!isImport && (
             <XField label={isPurchase ? (grade === 'C' ? 'Item' : 'Raw material') : grade === 'A' ? 'Product sold' : 'Item sold'} read={p.item} note={p.item_text ? `Bill says: "${p.item_text}"` : undefined}>
               <Select<string>
                 value={item}
@@ -291,8 +309,9 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                 options={itemsFor(doc.kind, grade, configured).map((m) => ({ value: m.id as string, label: m.name }))}
               />
             </XField>
+            )}
             <div className="grid grid-2" style={{ gap: 12 }}>
-              <XField label={isImport ? 'Gross weight (kg)' : `Quantity (${unitWord(itemUnit)})`} read={p.qty} note={isImport ? '"G.WT (KGS)" on the Bill of Entry' : converted && p.qty_on_bill ? `Bill says ${p.qty_on_bill.value} ${billUnitWord(p.unit_on_bill)} → changed to ${unitWord(itemUnit)}` : undefined} verify={tick('qty')}>
+              <XField label={isImport ? 'Gross weight on the bill (kg)' : `Quantity (${unitWord(itemUnit)})`} read={p.qty} note={isImport ? '"G.WT (KGS)" on the Bill of Entry. All grades together.' : converted && p.qty_on_bill ? `Bill says ${p.qty_on_bill.value} ${billUnitWord(p.unit_on_bill)} → changed to ${unitWord(itemUnit)}` : undefined} verify={tick('qty')}>
                 <InputNumber<number> value={qty} onChange={(v) => setQty(v ?? 0)} style={{ width: '100%' }} {...qtyInputProps(itemUnit)} />
               </XField>
               <XField
@@ -311,7 +330,7 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
               </XField>
             </div>
             {isImport && (
-              <Form<ImportValues>
+              <Form<ImportBill>
                 form={importForm}
                 layout="vertical"
                 initialValues={{
@@ -323,13 +342,25 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                   customsDuty: p.customs_duty?.value ?? null,
                   beNo: p.be_no?.value ?? '',
                   beDate: p.be_date ? dayjs(p.be_date.value) : null,
+                  // Bills never show grades: everything starts in Grade A. Move some to Grade C, or leave it all in A.
+                  lines: startLines({ item: itemAllowed('purchase', 'A', configured, p.item?.value) ? p.item?.value : undefined, qty: p.qty?.value, vehicleNos }),
                 }}
               >
                 <ImportPriceFields rateFromBill={!!p.fx_rate} />
+                <div style={{ fontWeight: 700, fontSize: 13.5, margin: '4px 0 6px' }}>Grades</div>
+                <ImportGradeTabs company={company} active={activeLine} onActive={setActiveLine} />
+                {!gradesMatch && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title={`${used.map((l) => `Grade ${l.grade}`).join(' + ') || 'The grades'} = ${gradesQty.toLocaleString('en-IN')} kg, but the bill says ${qty.toLocaleString('en-IN')} kg`}
+                    description="The grade quantities must add up to the gross weight on the bill."
+                  />
+                )}
               </Form>
             )}
             <div className="summary-line" style={{ background: '#f7f8fa', borderRadius: 10, padding: '10px 14px' }}>
-              <span className="muted">Amount{item ? ` · ${itemName(item)}` : ''}</span>
+              <span className="muted">{isImport ? 'Total amount · all grades' : `Amount${item ? ` · ${itemName(item)}` : ''}`}</span>
               <b className="num">{formatINR(isImport ? (assessableValue ?? 0) : qty * rate, true)}</b>
             </div>
           </div>
@@ -365,7 +396,31 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
               icon={<CheckOutlined />}
               disabled={!ready}
               loading={saving}
-              onClick={() =>
+              onClick={() => {
+                if (isImport) {
+                  const v = importForm.getFieldsValue(true)
+                  const [first, ...rest] = splitBill(v, usedLines(v.lines)).map((l) => ({
+                    grade: l.grade,
+                    item: l.item!,
+                    qty: l.qty,
+                    rate: rupeeRate(l.assessableValue, l.qty),
+                    vehicleNos: l.vehicleNos,
+                    imported: toImportFields({ ...v, foreignAmount: l.foreignAmount, assessableValue: l.assessableValue, customsDuty: l.customsDuty }),
+                  }))
+                  onConfirm({
+                    companyId: doc.company_id,
+                    partyId: partyId!,
+                    invoiceNo: invoiceNo.trim(),
+                    date,
+                    documentId: doc.id,
+                    billCompanyGstin: gstOnBill.company_gstin_on_bill,
+                    billPartyGstin: null,
+                    debitNoteIds: notesOff,
+                    ...first,
+                    extraLines: rest.length ? rest : undefined,
+                  })
+                  return
+                }
                 onConfirm({
                   companyId: doc.company_id,
                   partyId: partyId!,
@@ -380,9 +435,8 @@ export default function BillReview({ doc, saving, onConfirm, onDiscard }: Props)
                   billPartyGstin: isImport ? null : gstOnBill.party_gstin_on_bill,
                   debitNoteIds: isPurchase ? notesOff : undefined,
                   vehicleNos: isPurchase ? vehicleNos : undefined,
-                  imported: isImport ? toImportFields(importForm.getFieldsValue(true)) : undefined,
                 })
-              }
+              }}
             >
               Save for approval
             </Button>

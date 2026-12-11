@@ -142,7 +142,7 @@ export default function StockOverview() {
                         {c.name}
                       </span>
                     ),
-                    extra: <span className="num strong">{formatINRShort(s.purchases.amount)}</span>,
+                    extra: <span className="faint num">{formatINRShort(s.purchases.amount)}</span>,
                     lines: [
                       <span className="num">
                         Bought <b style={{ color: '#1f9d6b' }}>+{formatKg(s.purchases.by_grade[0].qty_kg + s.purchases.by_grade[1].qty_kg)}</b> Grade A
