@@ -43,6 +43,8 @@ export const API_ROUTES = {
   entries: {
     list: '/entries',
     create: entryCollection,
+    /** One purchase bill with goods of more than one grade: an entry per grade. */
+    purchaseLines: (companyId: number) => `/companies/${companyId}/purchases/lines`,
     update: (companyId: number, type: EntryKind, id: number) => `${entryCollection(companyId, type)}/${id}`,
     one: (companyId: number, type: string, id: number) => `/companies/${companyId}/entries/${type}/${id}`,
     action: (companyId: number, type: string, id: number, action: string) => `/companies/${companyId}/entries/${type}/${id}/actions/${action}`,

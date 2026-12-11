@@ -10,11 +10,12 @@ import { useStocks } from '../../hooks/queries/stock'
 import { useAccess } from '../../hooks/useAccess'
 import { formatINR, formatQty, formatRateIn, perUnit, qtyInputProps } from '../../utils/format'
 import { normaliseGstin } from '../../utils/gstin'
-import type { EntryDraft } from '../../types/documents'
+import type { EntryDraft, EntryDraftLine } from '../../types/documents'
 import type { Grade, PurchaseOrigin } from '../../types/entries'
 import GradePicker from './GradePicker'
-import ImportPriceFields from './ImportPriceFields'
-import { rupeeRate, toImportFields, type ImportValues } from '../../utils/importPrice'
+import { ImportAmountFields, ImportBillFields } from './ImportPriceFields'
+import ImportGradeTabs from './ImportGradeTabs'
+import { rupeeRate, splitBill, startLines, toImportFields, totalQty, usedLines, type ImportLine, type ImportValues, type SplitLine } from '../../utils/importPrice'
 import VehicleNumbersInput from './VehicleNumbersInput'
 import { requiredMark } from '../../utils/formMarks'
 import SaleableStock from '../SaleableStock'
@@ -34,7 +35,19 @@ interface Values extends ImportValues {
   vehicleNos?: string[]
   billCompanyGstin: string
   billPartyGstin: string
+  /** Imports: one line per grade with its own containers and quantity. Bills never show grades. */
+  lines?: ImportLine[]
 }
+
+/** One grade's share of an import bill as a draft: the Bill of Entry's details with its weight, containers and money. */
+const importLine = (v: Values, s: SplitLine): EntryDraftLine => ({
+  grade: s.grade,
+  item: s.item!,
+  qty: s.qty,
+  rate: rupeeRate(s.assessableValue, s.qty),
+  vehicleNos: s.vehicleNos,
+  imported: toImportFields({ ...v, foreignAmount: s.foreignAmount, assessableValue: s.assessableValue, customsDuty: s.customsDuty }),
+})
 
 /** A GST number typed from the paper bill: required, and the registered one. */
 const gstRule = (registered: string | null | undefined, missing: string) => ({
@@ -61,29 +74,41 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
   const { companiesWith } = access
   const companies = useMemo(() => companiesWith(isPurchase ? 'enter_purchase' : 'enter_sales'), [companiesWith, isPurchase])
   const [form] = Form.useForm<Values>()
-  const qty = Form.useWatch('qty', form) ?? 0
+  const origin = Form.useWatch('origin', form)
+  const isImport = isPurchase && origin === 'import'
+  // Imports: the bill is split by grade; the stock preview shows the open tab's grade.
+  const [activeLine, setActiveLine] = useState(0)
+  const lines: ImportLine[] = Form.useWatch('lines', form) ?? []
+  const qtyTyped = Form.useWatch('qty', form) ?? 0
+  // An import's total quantity is its grades added up.
+  const billQty = isImport ? totalQty(lines) : qtyTyped
+  const foreignAmount = Form.useWatch('foreignAmount', form)
+  const assessableValue = Form.useWatch('assessableValue', form)
+  const customsDuty = Form.useWatch('customsDuty', form)
+  // Only the grades with a quantity are saved; an empty tab is left out.
+  const split = isImport ? splitBill({ foreignAmount, assessableValue, customsDuty }, usedLines(lines)) : []
+  const activeGrade: Grade = lines[activeLine]?.grade ?? 'A'
+  const part = split.find((l) => l.grade === activeGrade)
+  const qty = isImport ? (part?.qty ?? 0) : qtyTyped
   const rate = Form.useWatch('rate', form) ?? 0
   const companyId = Form.useWatch('companyId', form)
   const partyId = Form.useWatch('partyId', form)
   // Purchases: the supplier's open debit notes settled on this bill.
   const [notesOff, setNotesOff] = useState<number[]>([])
-  const item = Form.useWatch('item', form)
-  const grade: Grade = Form.useWatch('grade', form) ?? 'A'
-  const origin = Form.useWatch('origin', form)
-  const isImport = isPurchase && origin === 'import'
-  const foreignAmount = Form.useWatch('foreignAmount', form)
-  const assessableValue = Form.useWatch('assessableValue', form)
+  const itemTyped = Form.useWatch('item', form)
+  const gradeTyped: Grade = Form.useWatch('grade', form) ?? 'A'
+  const item = isImport ? lines[activeLine]?.item : itemTyped
+  const grade: Grade = isImport ? activeGrade : gradeTyped
   const currency = Form.useWatch('currency', form)
-  const customsDuty = Form.useWatch('customsDuty', form)
-  // An import's ₹ rate is its total assessable value over the weight.
-  const inrRate = isImport ? rupeeRate(assessableValue, qty) : rate
+  // An import's ₹ rate is its total assessable value over the weight: the same for every grade.
+  const inrRate = isImport ? rupeeRate(assessableValue, billQty) : rate
   const company = companies.find((c) => c.id === companyId)
   const parties = useParties(companyId, isPurchase ? 'supplier' : 'buyer')
   // A purchase-only operator has no access to stock figures; the form then skips the stock preview.
   const showStock = !!company && access.canReadStock(company.id)
   const stocks = useStocks(showStock ? [company] : [])
-  const line = company && item ? stocks.byCompany.get(company.id)?.[stockSection(kind, grade)].find((l) => l.item === item) : undefined
-  const available = line?.provisional.balance ?? null
+  const stockLine = company && item ? stocks.byCompany.get(company.id)?.[stockSection(kind, grade)].find((l) => l.item === item) : undefined
+  const available = stockLine?.provisional.balance ?? null
   const unit = item ? unitOf(item) : 'kg'
   const options = company ? itemsFor(kind, grade, company) : []
   const over = !isPurchase && available !== null && qty > available
@@ -109,34 +134,48 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
         layout="vertical"
         size="large"
         requiredMark={requiredMark}
-        initialValues={{ date: dayjs(), companyId: initialCompany, grade: 'A', origin: 'domestic' }}
+        initialValues={{ date: dayjs(), companyId: initialCompany, grade: 'A', origin: 'domestic', lines: startLines() }}
         onValuesChange={(changed) => {
           // Imports come from overseas suppliers only, and domestic bills from suppliers in India.
           if ('companyId' in changed || 'origin' in changed) form.setFieldValue('partyId', undefined)
           if ('companyId' in changed || 'partyId' in changed) setNotesOff([])
+          // Import lines: a new company carries other items.
+          if (changed.companyId) form.setFieldValue('lines', (form.getFieldValue('lines') ?? []).map((l: ImportLine) => ({ ...l, item: undefined })))
           // A grade carries only some items (e.g. Grade A sales are products), so clear a misfit.
           if (changed.grade || changed.companyId) {
             const c = companies.find((x) => x.id === form.getFieldValue('companyId'))
             if (!c || !itemAllowed(kind, form.getFieldValue('grade'), c, form.getFieldValue('item'))) form.setFieldValue('item', undefined)
           }
         }}
-        onFinish={(v) =>
-          onSaved({
+        onFinishFailed={({ errorFields }) => {
+          // Open the grade tab that has the first mistake.
+          const name = errorFields[0]?.name
+          if (name?.[0] === 'lines' && typeof name[1] === 'number') setActiveLine(name[1])
+        }}
+        onFinish={(v) => {
+          const common = {
             partyId: v.partyId,
-            grade: v.grade,
             invoiceNo: v.invoiceNo.trim(),
             date: v.date.format('YYYY-MM-DD'),
-            item: v.item,
-            qty: v.qty,
-            rate: isImport ? rupeeRate(v.assessableValue, v.qty) : v.rate,
             companyId: v.companyId,
             billCompanyGstin: normaliseGstin(v.billCompanyGstin),
-            billPartyGstin: isImport ? null : normaliseGstin(v.billPartyGstin),
-            imported: isImport ? toImportFields(v) : undefined,
             debitNoteIds: isPurchase ? notesOff : undefined,
+          }
+          if (isImport) {
+            const [first, ...rest] = splitBill(v, usedLines(v.lines ?? [])).map((l) => importLine(v, l))
+            onSaved({ ...common, ...first, billPartyGstin: null, extraLines: rest.length ? rest : undefined })
+            return
+          }
+          onSaved({
+            ...common,
+            grade: v.grade,
+            item: v.item,
+            qty: v.qty,
+            rate: v.rate,
+            billPartyGstin: normaliseGstin(v.billPartyGstin),
             vehicleNos: isPurchase ? (v.vehicleNos ?? []) : undefined,
           })
-        }
+        }}
       >
         <div className="surface form-card">
           <div className="strong" style={{ fontSize: 16, marginBottom: 16 }}>
@@ -223,12 +262,13 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
               </Form.Item>
             )}
           </div>
-          {isPurchase && (
+          {/* An import's containers are entered per grade, in the tabs below. */}
+          {isPurchase && !isImport && (
             <Form.Item
-              label={isImport ? 'Container or vehicle numbers' : 'Vehicle numbers'}
+              label="Vehicle numbers"
               name="vehicleNos"
-              extra={isImport ? 'The container numbers on the Bill of Entry, or the lorries that brought the goods.' : 'The lorry or vehicle numbers the goods came in.'}
-              rules={[{ required: true, type: 'array', min: 1, message: isImport ? 'Enter the container number' : 'Enter the vehicle number' }]}
+              extra="The lorry or vehicle numbers the goods came in."
+              rules={[{ required: true, type: 'array', min: 1, message: 'Enter the vehicle number' }]}
             >
               <VehicleNumbersInput />
             </Form.Item>
@@ -238,39 +278,67 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
           )}
         </div>
 
+        {isImport && (
+          <div className="surface form-card" style={{ marginTop: 16 }}>
+            <div className="strong" style={{ fontSize: 16, marginBottom: 16 }}>
+              Bill of Entry
+            </div>
+            <ImportBillFields />
+            <ImportAmountFields />
+          </div>
+        )}
+
         <div className="surface" style={{ padding: 24, marginTop: 16 }}>
           <div className="strong" style={{ fontSize: 16, marginBottom: 16 }}>
             {isPurchase ? 'Material and price' : 'Product and price'}
           </div>
-          <Form.Item label="Grade" name="grade" rules={[{ required: true }]}>
-            <GradePicker only={isPurchase ? PURCHASE_GRADES : undefined} />
-          </Form.Item>
-          <Form.Item label={isPurchase ? (grade === 'C' ? 'Item' : 'Raw material') : grade === 'A' ? 'Product' : 'Item sold'} name="item" rules={[{ required: true, message: 'Choose one' }]}>
-            <Select
-              placeholder={company ? 'Choose' : 'Choose the company first'}
-              disabled={!company}
-              options={options.map((m) => ({ value: m.id as string, label: `${m.name} — ${m.description}` }))}
-            />
-          </Form.Item>
-          <div className="grid grid-2" style={{ columnGap: 16, rowGap: 0 }}>
-            <Form.Item
-              label={isImport ? 'Gross weight (kg)' : 'Quantity'}
-              name="qty"
-              tooltip={isImport ? '"G.WT (KGS)" at the top of the Bill of Entry.' : undefined}
-              rules={[{ required: true, type: 'number', min: 0.001, message: 'Enter the weight in kg' }]}
-              validateStatus={over ? 'error' : undefined}
-              help={over ? `Only ${formatQty(available!, unit)} available` : undefined}
-              extra={unit === 'L' ? 'Volume in litres. For kilolitres, multiply by 1,000.' : 'Weight in kg. For tonnes, multiply by 1,000.'}
-            >
-              <InputNumber<number> style={{ width: '100%' }} placeholder="e.g. 8,460" {...qtyInputProps(unit)} />
-            </Form.Item>
-            {!isImport && (
-              <Form.Item label={`Rate per ${unit === 'L' ? 'litre' : 'kg'}`} name="rate" rules={[{ required: true, type: 'number', min: 0, message: 'Enter the rate' }]}>
-                <InputNumber style={{ width: '100%' }} min={0} step={0.1} precision={2} prefix="₹" suffix={perUnit(unit)} placeholder="e.g. 14.20" />
+          {isImport ? (
+            <>
+              <ImportGradeTabs company={company} active={activeLine} onActive={setActiveLine} />
+              <div style={{ background: '#f7f8fa', borderRadius: 12, padding: '12px 14px', marginTop: 8 }}>
+                <div className="summary-line">
+                  <span className="muted">Total quantity{split.length > 1 ? ` (${split.map((s) => gradeInfo(s.grade).name).join(' + ')})` : ''}</span>
+                  <b className="num">{formatQty(billQty, 'kg')}</b>
+                </div>
+                <div className="summary-line">
+                  <span className="muted">Rate per kg</span>
+                  <b className="num">{formatRateIn(inrRate, 'kg')}</b>
+                </div>
+                <div className="summary-line">
+                  <span className="strong">Total amount</span>
+                  <b className="num strong">{formatINR(assessableValue ?? 0)}</b>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <Form.Item label="Grade" name="grade" rules={[{ required: true }]}>
+                <GradePicker only={isPurchase ? PURCHASE_GRADES : undefined} />
               </Form.Item>
-            )}
-          </div>
-          {isImport && <ImportPriceFields />}
+              <Form.Item label={isPurchase ? (grade === 'C' ? 'Item' : 'Raw material') : grade === 'A' ? 'Product' : 'Item sold'} name="item" rules={[{ required: true, message: 'Choose one' }]}>
+                <Select
+                  placeholder={company ? 'Choose' : 'Choose the company first'}
+                  disabled={!company}
+                  options={options.map((m) => ({ value: m.id as string, label: `${m.name} — ${m.description}` }))}
+                />
+              </Form.Item>
+              <div className="grid grid-2" style={{ columnGap: 16, rowGap: 0 }}>
+                <Form.Item
+                  label="Quantity"
+                  name="qty"
+                  rules={[{ required: true, type: 'number', min: 0.001, message: 'Enter the weight in kg' }]}
+                  validateStatus={over ? 'error' : undefined}
+                  help={over ? `Only ${formatQty(available!, unit)} available` : undefined}
+                  extra={unit === 'L' ? 'Volume in litres. For kilolitres, multiply by 1,000.' : 'Weight in kg. For tonnes, multiply by 1,000.'}
+                >
+                  <InputNumber<number> style={{ width: '100%' }} placeholder="e.g. 8,460" {...qtyInputProps(unit)} />
+                </Form.Item>
+                <Form.Item label={`Rate per ${unit === 'L' ? 'litre' : 'kg'}`} name="rate" rules={[{ required: true, type: 'number', min: 0, message: 'Enter the rate' }]}>
+                  <InputNumber style={{ width: '100%' }} min={0} step={0.1} precision={2} prefix="₹" suffix={perUnit(unit)} placeholder="e.g. 14.20" />
+                </Form.Item>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="form-actions">
@@ -288,11 +356,11 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
           Summary
         </div>
         <div className="faint" style={{ fontSize: 13, marginBottom: 12 }}>
-          Updates as you type
+          {isImport ? 'The whole bill, all grades' : 'Updates as you type'}
         </div>
         <div className="summary-line">
           <span className="muted">Quantity</span>
-          <b className="num">{formatQty(qty, unit)}</b>
+          <b className="num">{formatQty(billQty, unit)}</b>
         </div>
         {isImport && (
           <div className="summary-line">
@@ -310,6 +378,16 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
           <span className="strong">{isPurchase ? 'Purchase cost' : 'Sale value'}</span>
           <b className="num strong">{formatINR(isImport ? (assessableValue ?? 0) : qty * rate)}</b>
         </div>
+        {isImport &&
+          split.length > 1 &&
+          split.map((s) => (
+            <div key={s.grade} className="summary-line">
+              <span className="muted">· {gradeInfo(s.grade).name}</span>
+              <b className="num">
+                {formatQty(s.qty, 'kg')} · {formatINR(s.assessableValue)}
+              </b>
+            </div>
+          ))}
         {isImport && !!customsDuty && (
           <div className="summary-line">
             <span className="muted">Customs duty (kept apart)</span>
@@ -327,7 +405,8 @@ export default function ManualTradeForm({ kind, saving, onSaved, back }: { kind:
                   {formatQty(available + (isPurchase ? qty : -qty), unit)}
                 </div>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  {itemName(item)} · {gradeInfo(grade).name} at {company!.name} · now {formatQty(available, unit)}
+                  {itemName(item)} · {gradeInfo(grade).name}
+                  {isImport && split.length > 1 ? ' (open tab)' : ''} at {company!.name} · now {formatQty(available, unit)}
                 </div>
               </div>
             ) : (

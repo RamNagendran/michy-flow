@@ -12,7 +12,7 @@ import type { Company } from '../../types/auth'
 import type { EntryRow, EntryStatus, EntryType, EscalatedTo, Grade } from '../../types/entries'
 import { formatDate, formatINR, formatKg, formatPercent, formatQty, formatRateIn } from '../../utils/format'
 import { GradeTag, SourceTag, StatusTag } from '../ui'
-import { GRADES } from '../../data/grades'
+import { GRADES, gradeInfo } from '../../data/grades'
 import { fetchAll } from '../../services/fetchAll'
 import { API_ROUTES } from '../../utils/apiRoutes'
 import { statusMeta } from '../../utils/entryStatus'
@@ -21,26 +21,37 @@ import { entryListName, entrySheet } from './entrySheet'
 import EntryCards, { Item } from './EntryCards'
 import { typeMeta } from './typeMeta'
 import EntryDrawer, { type EntryRef } from './EntryDrawer'
+import BillChip from './BillChip'
+import { groupBills, rowKey, type ListRow } from './billGroups'
 
-function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<EntryRow> {
+function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<ListRow> {
   const only = types.length === 1 ? types[0] : null
-  const cols: ColumnsType<EntryRow> = [
+  const cols: ColumnsType<ListRow> = [
     {
       title: 'Entry',
       key: 'ref',
-      render: (_, r) => (
-        <div>
-          <span className="id-link">{r.ref_no}</span>
-          <div style={{ fontSize: 12.5, display: 'flex', gap: 6 }}>
-            {!only && (
-              <span style={{ color: typeMeta[r.type].fg, fontWeight: 700 }}>
-                {typeMeta[r.type].icon} {typeMeta[r.type].label} ·
-              </span>
-            )}
-            <span className="faint">{formatDate(r.entry_date)}</span>
+      render: (_, r) =>
+        r.bill ? (
+          <div>
+            <span className="strong">Bill {r.invoice_no}</span>
+            <div className="faint" style={{ fontSize: 12.5 }}>
+              {formatDate(r.entry_date)} · {r.bill.rows.length < r.bill.total ? `${r.bill.rows.length} of ${r.bill.total}` : r.bill.rows.length} grades
+            </div>
           </div>
-        </div>
-      ),
+        ) : (
+          <div>
+            <span className="id-link">{r.ref_no}</span>
+            <div style={{ fontSize: 12.5, display: 'flex', gap: 6 }}>
+              {!only && (
+                <span style={{ color: typeMeta[r.type].fg, fontWeight: 700 }}>
+                  {typeMeta[r.type].icon} {typeMeta[r.type].label} ·
+                </span>
+              )}
+              <span className="faint">{r.inBill ? gradeInfo(r.grade).name : formatDate(r.entry_date)}</span>
+            </div>
+            {!r.inBill && r.bill_lines > 1 && <BillChip of={r.bill_lines} />}
+          </div>
+        ),
     },
   ]
   if (showCompany) cols.push({ title: 'Company', key: 'company', render: (_, r) => <b>{r.company_name}</b> })
@@ -49,10 +60,18 @@ function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<Entry
       title: only === 'sale' ? 'Buyer' : only === 'purchase' ? 'Supplier' : 'Supplier / buyer',
       key: 'party',
       render: (_, r) =>
-        r.party_name ? (
+        r.inBill ? (
+          <span className="faint" style={{ fontSize: 12.5 }}>
+            Same bill
+          </span>
+        ) : r.party_name ? (
           <div>
             <div style={{ fontWeight: 700 }}>{r.party_name}</div>
-            {r.invoice_no && <div className="faint" style={{ fontSize: 12.5 }}>Bill {r.invoice_no}</div>}
+            {r.invoice_no && !r.bill && (
+              <div className="faint" style={{ fontSize: 12.5 }}>
+                Bill {r.invoice_no}
+              </div>
+            )}
             {r.open_debit_notes > 0 && (
               <Tooltip title="This supplier has open debit notes from earlier bills. Open the entry to read them.">
                 <Tag color="orange" icon={<WarningFilled />} style={{ marginTop: 4 }}>
@@ -67,13 +86,34 @@ function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<Entry
     })
   }
   cols.push(
-    { title: only === 'production' ? 'Raw material' : 'Item', key: 'item', render: (_, r) => <Item id={r.item} /> },
-    { title: 'Grade', key: 'grade', align: 'center', render: (_, r) => <GradeTag grade={r.grade} /> },
+    {
+      title: only === 'production' ? 'Raw material' : 'Item',
+      key: 'item',
+      render: (_, r) => (
+        <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+          {(r.bill?.items ?? [r.item]).map((i) => (
+            <Item key={i} id={i} />
+          ))}
+        </span>
+      ),
+    },
+    {
+      title: 'Grade',
+      key: 'grade',
+      align: 'center',
+      render: (_, r) => (
+        <span style={{ display: 'inline-flex', gap: 4 }}>
+          {(r.bill?.grades ?? [r.grade]).map((g) => (
+            <GradeTag key={g} grade={g} />
+          ))}
+        </span>
+      ),
+    },
     {
       title: only === 'production' ? 'Input' : 'Quantity',
       key: 'qty',
       align: 'right',
-      render: (_, r) => <span className="num strong">{formatQty(r.qty, r.unit)}</span>,
+      render: (_, r) => (r.bill && !r.qty ? <span className="faint">—</span> : <span className="num strong">{formatQty(r.qty, r.unit)}</span>),
     },
   )
   if (only === 'production' || !only) {
@@ -106,7 +146,7 @@ function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<Entry
           <div className="num">
             <div style={{ fontWeight: 800 }}>{formatINR(r.amount)}</div>
             <div className="faint" style={{ fontSize: 12.5 }}>
-              {formatRateIn(r.rate ?? 0, r.unit)}
+              {r.bill ? 'Bill total' : formatRateIn(r.rate ?? 0, r.unit)}
             </div>
           </div>
         ),
@@ -116,14 +156,21 @@ function columnsFor(types: EntryType[], showCompany: boolean): ColumnsType<Entry
     title: 'Status',
     key: 'status',
     fixed: 'right',
-    render: (_, r) => (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-        <StatusTag status={r.status} />
-        <span className="faint" style={{ fontSize: 12 }}>
-          {r.type !== 'production' && <SourceTag source={r.source} />} {r.created_by_name && `by ${r.created_by_name}`}
-        </span>
-      </div>
-    ),
+    render: (_, r) =>
+      r.bill ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+          {r.bill.statuses.map((s) => (
+            <StatusTag key={s} status={s} />
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+          <StatusTag status={r.status} />
+          <span className="faint" style={{ fontSize: 12 }}>
+            {r.type !== 'production' && <SourceTag source={r.source} />} {r.created_by_name && `by ${r.created_by_name}`}
+          </span>
+        </div>
+      ),
   })
   return cols
 }
@@ -154,6 +201,8 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
   const [open, setOpen] = useState<EntryRef | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  // Bills with more than one grade show open; these are the ones folded.
+  const [folded, setFolded] = useState<string[]>([])
   const mobile = useIsMobile()
 
   const query = useMemo(
@@ -175,10 +224,14 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
     [types, companies, statuses, status, grade, q, range, page, pageSize, partyId, item, escalated, escalatedTo],
   )
   const entries = useEntries(query, companies.length > 0)
-  const reset = <T,>(set: (v: T) => void) => (v: T) => {
-    set(v)
-    setPage(1)
-  }
+  const rows = useMemo(() => groupBills(entries.data?.items), [entries.data])
+  const fold = (key: string) => setFolded((f) => (f.includes(key) ? f.filter((k) => k !== key) : [...f, key]))
+  const reset =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v)
+      setPage(1)
+    }
   const openRow = (r: EntryRow) => setOpen({ companyId: r.company_id, type: r.type, id: r.id })
 
   const showStatus = !statuses
@@ -186,7 +239,14 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
   const statusOptions = (Object.keys(statusMeta) as EntryStatus[]).map((s) => ({ value: s, label: statusMeta[s].label }))
   const gradeOptions = GRADES.map((g) => ({ value: g.id, label: g.name }))
   const search = (
-    <Input prefix={<SearchOutlined className="faint" />} placeholder="Search reference, bill no. or party" style={mobile ? { flex: 1, minWidth: 0 } : { width: 280 }} allowClear value={q} onChange={(e) => reset(setQ)(e.target.value)} />
+    <Input
+      prefix={<SearchOutlined className="faint" />}
+      placeholder="Search reference, bill no. or party"
+      style={mobile ? { flex: 1, minWidth: 0 } : { width: 280 }}
+      allowClear
+      value={q}
+      onChange={(e) => reset(setQ)(e.target.value)}
+    />
   )
   const count = <Tag style={{ marginInlineEnd: 0 }}>{entries.data?.total ?? 0} entries</Tag>
   // Every entry the filters match, not only this page.
@@ -269,20 +329,26 @@ export default function EntryTable({ types, companies, statuses, pageSize = 15, 
       )}
       {mobile ? (
         <>
-          <EntryCards rows={entries.data?.items} loading={entries.isFetching} showType={types.length > 1} showCompany={companies.length > 1} onOpen={openRow} />
+          <EntryCards rows={rows} loading={entries.isFetching} showType={types.length > 1} showCompany={companies.length > 1} onOpen={openRow} />
           {(entries.data?.total ?? 0) > pageSize && (
             <Pagination simple align="center" current={page} pageSize={pageSize} total={entries.data?.total} onChange={setPage} style={{ padding: '4px 0 16px' }} />
           )}
         </>
       ) : (
-        <Table<EntryRow>
+        <Table<ListRow>
           scroll={{ x: 'max-content' }}
-          rowKey={(r) => `${r.type}-${r.id}`}
+          rowKey={rowKey}
           loading={entries.isFetching}
           columns={columnsFor(types, companies.length > 1)}
-          dataSource={entries.data?.items}
+          dataSource={rows}
+          expandable={{
+            expandedRowKeys: rows.filter((r) => r.bill && !folded.includes(r.bill.key)).map(rowKey),
+            onExpand: (_, r) => r.bill && fold(r.bill.key),
+            indentSize: 18,
+          }}
+          rowClassName={(r) => (r.bill ? 'bill-row' : r.inBill ? `bill-line-row${r.lastInBill ? ' last' : ''}` : '')}
           pagination={{ current: page, pageSize, total: entries.data?.total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: compact }}
-          onRow={(r) => ({ onClick: () => openRow(r), style: { cursor: 'pointer' } })}
+          onRow={(r) => ({ onClick: () => (r.bill ? fold(r.bill.key) : openRow(r)), style: { cursor: 'pointer' } })}
           locale={{ emptyText: <Tooltip title="Saved entries will show here">Nothing here yet</Tooltip> }}
         />
       )}

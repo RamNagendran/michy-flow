@@ -99,4 +99,9 @@ export interface EntryDraft {
   vehicleNos?: string[]
   /** Purchases: an import's currency figures and Bill of Entry. Left out for a domestic bill. */
   imported?: Omit<ImportFields, 'origin'>
+  /** Imports: the bill's other grades, each saved as its own purchase under the same bill. */
+  extraLines?: EntryDraftLine[]
 }
+
+/** One more grade on the same bill. */
+export type EntryDraftLine = Pick<EntryDraft, 'grade' | 'item' | 'qty' | 'rate' | 'vehicleNos' | 'imported'>

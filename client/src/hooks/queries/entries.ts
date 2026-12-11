@@ -73,6 +73,16 @@ export function useCreateEntry<T extends EntryType>(type: T) {
   })
 }
 
+/** One import bill with Grade A and Grade C goods: an entry per grade, all saved or none. */
+export function useCreatePurchaseLines() {
+  const invalidate = useInvalidateEntries()
+  return useMutation({
+    mutationFn: async ({ companyId, lines }: { companyId: number; lines: EntryBodyFor['purchase'][] }) =>
+      (await api.post<EntryDetail[]>(API_ROUTES.entries.purchaseLines(companyId), { lines })).data,
+    onSuccess: () => void invalidate(),
+  })
+}
+
 export function useUpdateEntry<T extends EntryType>(type: T) {
   const notify = useNotify()
   const invalidate = useInvalidateEntries()

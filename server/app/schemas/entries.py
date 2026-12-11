@@ -167,6 +167,31 @@ class PurchaseInput(EntryInput, _Invoice, _BillGstins, _Import):
         return self
 
 
+class PurchaseLinesInput(BaseModel):
+    """One supplier bill with goods of more than one grade (e.g. an import with Grade A and
+    Grade C containers): an entry per grade, all saved together."""
+
+    lines: list[PurchaseInput] = Field(min_length=1, max_length=len(Grade))
+
+    @model_validator(mode="after")
+    def _one_bill(self) -> "PurchaseLinesInput":
+        first = self.lines[0]
+        for line in self.lines[1:]:
+            same = (
+                line.supplier_id == first.supplier_id
+                and line.invoice_no.upper() == first.invoice_no.upper()
+                and line.entry_date == first.entry_date
+                and line.origin == first.origin
+            )
+            if not same:
+                raise ValueError("all lines must be from the same bill")
+        if len({line.grade for line in self.lines}) != len(self.lines):
+            raise ValueError("each grade can come only once on a bill")
+        if len(self.lines) > 1 and first.origin != PurchaseOrigin.IMPORT:
+            raise ValueError("only an import bill can have more than one grade")
+        return self
+
+
 class SaleInput(EntryInput, _Invoice, _BillGstins):
     buyer_id: int = Field(gt=0)
     # Left out: A for a product, B for tyres. Grade C must be chosen.
@@ -340,6 +365,8 @@ class EntryRow(BaseModel):
     created_at: datetime
     # Purchases: the supplier's debit notes still waiting to come off a bill.
     open_debit_notes: int = 0
+    # Purchases: how many entries (one per grade) its bill was saved as.
+    bill_lines: int = 1
 
 
 class StatusCount(BaseModel):

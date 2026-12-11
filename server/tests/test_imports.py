@@ -110,6 +110,57 @@ async def test_our_gst_number_is_still_checked_on_an_import(client: AsyncClient)
     assert res.status_code == 400 and res.json()["code"] == "gstin_mismatch"
 
 
+async def test_one_bill_with_grade_a_and_grade_c_containers(client: AsyncClient) -> None:
+    t = await team(client)
+    supplier = await _overseas(client, t)
+    grade_a = _import_body(t, supplier, vehicle_nos=["CAIU8369229"])
+    grade_c = _import_body(
+        t,
+        supplier,
+        grade="C",
+        qty="20000",
+        foreign_amount="2100",
+        assessable_value="197610",
+        customs_duty="32700",
+        vehicle_nos=["MRKU5689025"],
+    )
+    url = t.url("/purchases/lines")
+    res = await client.post(url, json={"lines": [grade_a, grade_c]}, headers=bearer(t.clerk))
+    assert res.status_code == 201, res.text
+    a, c = res.json()
+    assert (a["grade"], c["grade"]) == ("A", "C") and a["ref_no"] != c["ref_no"]
+    assert a["vehicle_nos"] == ["CAIU8369229"] and c["vehicle_nos"] == ["MRKU5689025"]
+    assert c["amount"] == pytest.approx(197610)
+    # The list tells each row how many grades its bill has.
+    listed = await client.get("/entries", params={"type": "purchase"}, headers=bearer(t.admin))
+    assert {r["ref_no"]: r["bill_lines"] for r in listed.json()["items"]} == {
+        a["ref_no"]: 2,
+        c["ref_no"]: 2,
+    }
+    # The same bill and grade cannot come again, and the whole save is refused.
+    again = await client.post(url, json={"lines": [grade_c]}, headers=bearer(t.clerk))
+    assert again.status_code == 409 and again.json()["code"] == "duplicate_entry"
+
+
+async def test_lines_must_be_one_bill_with_different_grades(client: AsyncClient) -> None:
+    t = await team(client)
+    supplier = await _overseas(client, t)
+    url = t.url("/purchases/lines")
+    for second in (
+        _import_body(t, supplier),  # Grade A twice
+        _import_body(t, supplier, grade="C", invoice_no="OTHER-1"),
+    ):
+        lines = {"lines": [_import_body(t, supplier), second]}
+        assert (await client.post(url, json=lines, headers=bearer(t.clerk))).status_code == 422
+    # A bill from India is always one grade.
+    domestic = [
+        _import_body(t, t.supplier, origin="domestic", rate="10", grade=g, invoice_no="SBT-9")
+        for g in ("A", "C")
+    ]
+    res = await client.post(url, json={"lines": domestic}, headers=bearer(t.clerk))
+    assert res.status_code == 422
+
+
 # Lines as the text layer of an ICEGATE Bill of Entry gives them (trimmed).
 _BOE_LINES = [
     "Port Code BE No BE Date BE Type",

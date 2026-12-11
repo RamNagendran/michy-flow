@@ -64,7 +64,10 @@ class Kind:
 
 KINDS: dict[EntryType, Kind] = {
     EntryType.PURCHASE: Kind(
-        Purchase, "PUR", P.ENTER_PURCHASE, "This bill from this supplier is already entered"
+        Purchase,
+        "PUR",
+        P.ENTER_PURCHASE,
+        "This bill from this supplier is already entered for this grade",
     ),
     EntryType.SALE: Kind(Sale, "SAL", P.ENTER_SALES, "This invoice number is already used"),
     EntryType.PRODUCTION: Kind(Production, "PRD", P.ENTER_PRODUCTION, "Duplicate entry"),
@@ -307,6 +310,41 @@ async def create(
     if not ctx.can(kind.enter):
         raise ForbiddenError("Not allowed")
     await stock_service.lock_company(db, ctx.company.id)
+    entry = await _add(db, ctx, entry_type, data, request)
+    await db.commit()
+    return entry
+
+
+async def create_purchases(
+    db: AsyncSession,
+    ctx: CompanyContext,
+    lines: list[PurchaseInput],
+    request: Request | None = None,
+) -> list[Purchase]:
+    """One bill with goods of more than one grade: an entry per grade, all saved or none. The
+    bill's debit notes and uploaded document go on the first entry only."""
+    kind = KINDS[EntryType.PURCHASE]
+    if not ctx.can(kind.enter):
+        raise ForbiddenError("Not allowed")
+    await stock_service.lock_company(db, ctx.company.id)
+    entries = []
+    for i, line in enumerate(lines):
+        if i:
+            line = line.model_copy(update={"debit_note_ids": [], "document_id": None})
+        entries.append(await _add(db, ctx, EntryType.PURCHASE, line, request))
+    await db.commit()
+    return entries  # type: ignore[return-value]
+
+
+async def _add(
+    db: AsyncSession,
+    ctx: CompanyContext,
+    entry_type: EntryType,
+    data: PurchaseInput | SaleInput | ProductionInput,
+    request: Request | None,
+) -> Entry:
+    """Add one entry inside the company's stock lock, without committing."""
+    kind = KINDS[entry_type]
     if entry_type == EntryType.PRODUCTION:
         await wastage_month_service.assert_month_open(db, ctx.company.id, data.entry_date)
     fields = await _fields(db, ctx, entry_type, data, None)
@@ -374,7 +412,6 @@ async def create(
         )
     # It does not count in stock until the Manager approves, but it must fit in stock now.
     await stock_service.assert_stock_not_negative(db, ctx.company.id, (kind.model, entry.id))
-    await db.commit()
     return entry
 
 

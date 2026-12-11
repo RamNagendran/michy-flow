@@ -21,6 +21,7 @@ from app.schemas.entries import (
     ProductionInput,
     ProductionUpdate,
     PurchaseInput,
+    PurchaseLinesInput,
     PurchaseUpdate,
     SaleInput,
     SaleUpdate,
@@ -125,6 +126,26 @@ async def create_purchase(
     db: AsyncSession = Depends(get_db),
 ) -> EntryDetail:
     return await _created(db, ctx, EntryType.PURCHASE, data, request)
+
+
+@router.post(
+    "/companies/{company_id}/purchases/lines",
+    response_model=list[EntryDetail],
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("120/minute")
+async def create_purchase_lines(
+    request: Request,
+    data: PurchaseLinesInput,
+    ctx: CompanyContext = Depends(require_company_permission(P.ENTER_PURCHASE)),
+    db: AsyncSession = Depends(get_db),
+) -> list[EntryDetail]:
+    """One bill with goods of more than one grade: an entry per grade, all saved or none."""
+    entries = await entry_service.create_purchases(db, ctx, data.lines, request)
+    details = [await entry_query.detail(db, ctx, EntryType.PURCHASE, e) for e in entries]
+    for entry in entries:
+        await events.entry_changed(EntryType.PURCHASE, entry, "created", ctx.user)
+    return details
 
 
 @router.put("/companies/{company_id}/purchases/{entry_id}", response_model=EntryDetail)
