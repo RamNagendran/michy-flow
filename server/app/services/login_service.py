@@ -66,6 +66,17 @@ def _log(db: AsyncSession, user: User, action: str, request: Request | None, **d
     )
 
 
+async def sign_in_without_code(
+    db: AsyncSession, user: User, request: Request | None = None
+) -> User:
+    """For people the SMS code is not turned on for: the right password is enough."""
+    user.last_login_at = datetime.now(UTC)
+    _log(db, user, "login", request, by="password")
+    await db.commit()
+    await db.refresh(user, ["account", "memberships"])
+    return user
+
+
 async def send_code(
     db: AsyncSession, user: User, given_phone: str | None, request: Request | None = None
 ) -> tuple[str, str]:
@@ -98,8 +109,9 @@ async def verify(
     details: dict = {"by": "sms_code"}
     if not user.phone:
         user.phone = phone
-        user.phone_verified_at = datetime.now(UTC)
         details["mobile_added"] = mask_mobile(phone)
+    # The right code proves this number, also one an admin typed in.
+    user.phone_verified_at = datetime.now(UTC)
     user.last_login_at = datetime.now(UTC)
     _log(db, user, "login", request, **details)
     await db.commit()

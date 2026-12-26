@@ -6,11 +6,11 @@ import AuthLayout from '../../components/AuthLayout'
 import { useLogin, useLoginSendCode, useLoginVerify } from '../../hooks/queries/auth'
 import { useResendTimer } from '../../hooks/useResendTimer'
 import { errorMessage } from '../../services/apiError'
-import type { LoginChallenge, LoginRequest } from '../../types/auth'
+import type { AuthUser, LoginChallenge, LoginRequest } from '../../types/auth'
 import { cleanMobile, mobileRules } from '../../utils/mobile'
 import { homePath } from '../../utils/navigation'
 
-/** Two steps: email + password, then the 6-digit code sent by SMS. People with no mobile yet add one first. */
+/** Email + password. For people the SMS code is on for, a second step: the 6-digit code sent by SMS (no mobile yet: add one first). */
 export default function Login() {
   const login = useLogin()
   const sendCode = useLoginSendCode()
@@ -23,9 +23,12 @@ export default function Login() {
   const [otp, setOtp] = useState('')
   const { waitSeconds, start: startTimer } = useResendTimer()
 
+  const goHome = (user: AuthUser) => navigate(user.must_change_password ? '/change-password' : (from ?? homePath(user)), { replace: true })
+
   const onPassword = (values: LoginRequest) =>
     login.mutate(values, {
       onSuccess: (res) => {
+        if (res.session) return goHome(res.session.user)
         setChallenge(res)
         setOtp('')
         if (!res.needs_phone) startTimer(res.resend_after_seconds)
@@ -33,7 +36,7 @@ export default function Login() {
     })
 
   const askCode = (phone?: string) =>
-    challenge &&
+    challenge?.ticket &&
     sendCode.mutate(
       { ticket: challenge.ticket, phone },
       {
@@ -47,11 +50,7 @@ export default function Login() {
     )
 
   const onVerify = () =>
-    challenge &&
-    verify.mutate(
-      { ticket: challenge.ticket, otp, phone: newPhone || undefined },
-      { onSuccess: ({ user }) => navigate(user.must_change_password ? '/change-password' : (from ?? homePath(user)), { replace: true }) },
-    )
+    challenge?.ticket && verify.mutate({ ticket: challenge.ticket, otp, phone: newPhone || undefined }, { onSuccess: ({ user }) => goHome(user) })
 
   const startOver = () => {
     setChallenge(null)

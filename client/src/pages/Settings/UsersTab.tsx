@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { App, Avatar, Button, Dropdown, Input, Select, Table, Tag, Tooltip } from 'antd'
-import { KeyOutlined, MoreOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, StopOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import { KeyOutlined, LockOutlined, MobileOutlined, MoreOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, StopOutlined, CheckCircleOutlined, UnlockOutlined } from '@ant-design/icons'
 import ExportButton from '../../components/ExportButton'
 import { FilterButton, FilterChips, FilterField, FilterSheet, type FilterChip } from '../../components/FilterSheet'
 import MobileList from '../../components/MobileList'
@@ -14,6 +14,7 @@ import { companyRoleLabel, dutyLabel, globalRoleLabel, MATRIX_COLUMNS, roleColor
 import { initials, roleLabel } from '../../utils/user'
 import { userSheet } from './settingsSheets'
 import TemporaryPasswordModal from './TemporaryPasswordModal'
+import EditMobileModal from './EditMobileModal'
 import UserFormModal from './UserFormModal'
 
 type Sort = 'name' | 'recent' | 'oldest'
@@ -74,6 +75,7 @@ export default function UsersTab() {
   const [active, setActive] = useState<boolean>()
   const [sort, setSort] = useState<Sort>('name')
   const [editing, setEditing] = useState<ManagedUser | null>(null)
+  const [editingMobile, setEditingMobile] = useState<ManagedUser | null>(null)
   const [adding, setAdding] = useState(false)
   const [password, setPassword] = useState<(UserWithPassword & { mailed?: boolean }) | null>(null)
   const mobile = useIsMobile()
@@ -93,6 +95,18 @@ export default function UsersTab() {
       content: 'They are signed out everywhere and get a new temporary password, which you will see once.',
       okText: 'Reset password',
       onOk: () => reset.mutateAsync(u.id).then(setPassword),
+    })
+
+  const confirmLoginCode = (u: ManagedUser) =>
+    modal.confirm({
+      title: u.login_otp_required ? `Stop asking ${u.full_name} for an SMS code at login?` : `Ask ${u.full_name} for an SMS code at every login?`,
+      content: u.login_otp_required
+        ? 'They will log in with email and password only.'
+        : u.phone
+          ? `After the password, a 6-digit code goes to +91 ${u.phone}. They must enter it to log in.`
+          : 'They have no mobile number yet. At their next login they must add one and enter the SMS code.',
+      okText: u.login_otp_required ? 'Turn off' : 'Turn on',
+      onOk: () => update.mutateAsync({ id: u.id, body: { login_otp_required: !u.login_otp_required } }),
     })
 
   const confirmActive = (u: ManagedUser) =>
@@ -120,7 +134,16 @@ export default function UsersTab() {
   // People made before mobile login have none until they add it at their next sign-in.
   const mobileText = (u: ManagedUser) =>
     u.phone ? (
-      <span style={{ whiteSpace: 'nowrap' }}>+91 {u.phone}</span>
+      <span style={{ whiteSpace: 'nowrap' }}>
+        +91 {u.phone}
+        {u.login_otp_required && (
+          <Tooltip title="An SMS code is needed at every login">
+            <Tag icon={<LockOutlined />} color="processing" style={{ marginInlineStart: 8 }}>
+              SMS login
+            </Tag>
+          </Tooltip>
+        )}
+      </span>
     ) : (
       <Tooltip title="They will add and verify it at their next sign-in">
         <span className="faint">Not added yet</span>
@@ -144,11 +167,21 @@ export default function UsersTab() {
         menu={{
           items: [
             { key: 'access', icon: <SafetyOutlined />, label: 'Change access' },
+            { key: 'mobile', icon: <MobileOutlined />, label: 'Edit mobile number' },
+            u.login_otp_required
+              ? { key: 'otp', icon: <UnlockOutlined />, label: 'Turn off SMS code at login' }
+              : { key: 'otp', icon: <LockOutlined />, label: 'Turn on SMS code at login' },
             { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
             { type: 'divider' },
             u.is_active ? { key: 'active', icon: <StopOutlined />, label: 'Deactivate', danger: true } : { key: 'active', icon: <CheckCircleOutlined />, label: 'Re-activate' },
           ],
-          onClick: ({ key }) => (key === 'access' ? setEditing(u) : key === 'reset' ? confirmReset(u) : confirmActive(u)),
+          onClick: ({ key }) => {
+            if (key === 'access') setEditing(u)
+            else if (key === 'mobile') setEditingMobile(u)
+            else if (key === 'otp') confirmLoginCode(u)
+            else if (key === 'reset') confirmReset(u)
+            else confirmActive(u)
+          },
         }}
       >
         <Button type="text" icon={<MoreOutlined />} aria-label={`Actions for ${u.full_name}`} />
@@ -302,6 +335,7 @@ export default function UsersTab() {
           }}
         />
       )}
+      {editingMobile && <EditMobileModal user={editingMobile} onClose={() => setEditingMobile(null)} />}
       <TemporaryPasswordModal result={password} onClose={() => setPassword(null)} />
     </div>
   )

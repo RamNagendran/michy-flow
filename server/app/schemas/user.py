@@ -100,6 +100,7 @@ class UserBase(BaseModel):
     email: EmailStr
     full_name: str
     phone: str | None
+    login_otp_required: bool
     global_role: GlobalRole | None
     is_active: bool
     must_change_password: bool
@@ -129,6 +130,8 @@ class UserCreate(AccessInput):
     # The two 6-digit codes sent by POST /users/otp: one mailed, one by SMS.
     email_otp: str = Field(pattern=_CODE_PATTERN)
     phone_otp: str = Field(pattern=_CODE_PATTERN)
+    # Off by default: only people it is turned on for get an SMS code at every login.
+    login_otp_required: bool = False
 
     _phone = field_validator("phone")(_check_mobile)
 
@@ -149,6 +152,13 @@ class UserOtpRequest(BaseModel):
 class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     is_active: bool | None = None
+    phone: str | None = Field(default=None, max_length=20)
+    login_otp_required: bool | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _mobile(cls, value: str | None) -> str | None:
+        return normalize_mobile(value) if value else None
 
 
 class UserWithPassword(BaseModel):
@@ -197,14 +207,16 @@ class LoginRequest(BaseModel):
 
 
 class LoginChallenge(BaseModel):
-    """The password was right; the login finishes with an SMS code.
+    """The password was right. When `session` is set, this person needs no SMS code and is
+    signed in. Otherwise the login finishes with an SMS code sent with `ticket`.
     needs_phone: this person has no mobile yet and must add one (verified by the same code)."""
 
-    ticket: str
-    needs_phone: bool
-    phone_masked: str | None
-    expires_in_minutes: int
-    resend_after_seconds: int
+    session: "TokenResponse | None" = None
+    ticket: str | None = None
+    needs_phone: bool = False
+    phone_masked: str | None = None
+    expires_in_minutes: int = 0
+    resend_after_seconds: int = 0
 
 
 class LoginSendCode(BaseModel):
@@ -258,3 +270,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int = Field(description="Access token lifetime in seconds")
     user: UserRead
+
+
+# LoginChallenge.session refers to TokenResponse, defined after it.
+LoginChallenge.model_rebuild()

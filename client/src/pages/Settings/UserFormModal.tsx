@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Checkbox, Form, Input, Modal, Segmented, Select } from 'antd'
+import { Alert, Button, Checkbox, Form, Input, Modal, Segmented, Select, Switch } from 'antd'
 import { DeleteOutlined, MailOutlined, PlusOutlined } from '@ant-design/icons'
 import { useCreateUser, useSendUserOtp, useSetUserAccess } from '../../hooks/queries/users'
 import { useResendTimer } from '../../hooks/useResendTimer'
@@ -15,6 +15,7 @@ interface FormValues {
   full_name: string
   email: string
   phone: string
+  login_otp_required: boolean
   level: Level
   global_role?: GlobalRole
   memberships: MembershipInput[]
@@ -55,6 +56,7 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
   const mutation = user ? setAccess : codeSent ? create : sendOtp
   const initialValues: Partial<FormValues> = {
     level: user?.global_role ? 'global' : 'company',
+    login_otp_required: false,
     global_role: user?.global_role ?? 'ceo',
     memberships: user?.memberships.map((m) => ({ company_id: m.company.id, role: m.role, duties: m.duties })) ?? [{ role: 'operator', duties: [] } as unknown as MembershipInput],
   }
@@ -65,7 +67,7 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
       memberships: v.level === 'company' ? v.memberships.map((m) => ({ ...m, duties: m.role === 'operator' ? m.duties : [] })) : [],
     }
     if (user) setAccess.mutate({ id: user.id, body: access }, { onSuccess: onClose })
-    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone, email_otp: emailOtp, phone_otp: phoneOtp }, { onSuccess: onCreated })
+    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone, email_otp: emailOtp, phone_otp: phoneOtp, login_otp_required: !!v.login_otp_required }, { onSuccess: onCreated })
     else sendCode(v)
   }
 
@@ -115,6 +117,9 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
             </Form.Item>
             <Form.Item label="Mobile number" name="phone" rules={mobileRules} normalize={cleanMobile}>
               <Input addonBefore="+91" placeholder="10-digit mobile number" inputMode="numeric" maxLength={10} autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="login_otp_required" valuePropName="checked" label="SMS code at every login">
+              <Switch checkedChildren="On" unCheckedChildren="Off" />
             </Form.Item>
           </div>
         )}

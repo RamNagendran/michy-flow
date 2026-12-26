@@ -6,9 +6,16 @@ from sqlalchemy import select, update
 from app.core.db import SessionLocal
 from app.core.security import create_login_ticket
 from app.models import AuditLog, OtpCode, User
-from tests.conftest import PHONE, bearer, signup, sms_code
+from tests.conftest import PHONE, bearer, require_login_code, signup, sms_code
 
 EMAIL, PASSWORD = "priya@example.com", "correct-horse-battery"
+
+
+async def _signup(client: AsyncClient, email: str = EMAIL) -> dict:
+    """Sign up and turn the SMS code at login on for this person."""
+    data = await signup(client, email=email)
+    await require_login_code(client, data["access_token"], data["user"]["id"])
+    return data
 
 
 async def _start(client: AsyncClient, password: str = PASSWORD) -> dict:
@@ -21,11 +28,23 @@ async def _verify(client: AsyncClient, ticket: str, otp: str, **extra: str):
     return await client.post("/auth/login/verify", json={"ticket": ticket, "otp": otp, **extra})
 
 
-async def test_password_alone_gives_no_session(client: AsyncClient, sms_outbox: list) -> None:
+async def test_code_is_off_by_default(client: AsyncClient, sms_outbox: list) -> None:
     await signup(client)
     sms_outbox.clear()
+    res = await client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ticket"] is None and sms_outbox == []
+    assert body["session"]["user"]["login_otp_required"] is False
+    me = await client.get("/auth/me", headers=bearer(body["session"]["access_token"]))
+    assert me.status_code == 200 and me.json()["last_login_at"] is not None
+
+
+async def test_password_alone_gives_no_session(client: AsyncClient, sms_outbox: list) -> None:
+    await _signup(client)
+    sms_outbox.clear()
     body = await _start(client)
-    assert "access_token" not in body
+    assert body["session"] is None
     assert body["needs_phone"] is False and body["phone_masked"] == "******3210"
     assert sms_outbox == [{"to": PHONE, "code": sms_outbox[0]["code"]}]
     # The ticket is not a session.
@@ -38,7 +57,7 @@ async def test_password_alone_gives_no_session(client: AsyncClient, sms_outbox: 
 
 
 async def test_code_works_once(client: AsyncClient) -> None:
-    await signup(client)
+    await _signup(client)
     ticket = (await _start(client))["ticket"]
     code = sms_code()
     assert (await _verify(client, ticket, code)).status_code == 200
@@ -46,7 +65,7 @@ async def test_code_works_once(client: AsyncClient) -> None:
 
 
 async def test_wrong_code_locks_after_five_and_is_logged(client: AsyncClient) -> None:
-    await signup(client)
+    await _signup(client)
     ticket = (await _start(client))["ticket"]
     code = sms_code()
     wrong = "000000" if code != "000000" else "111111"
@@ -63,7 +82,7 @@ async def test_wrong_code_locks_after_five_and_is_logged(client: AsyncClient) ->
 
 
 async def test_expired_code_rejected(client: AsyncClient) -> None:
-    await signup(client)
+    await _signup(client)
     ticket = (await _start(client))["ticket"]
     async with SessionLocal() as db:
         await db.execute(update(OtpCode).values(expires_at=OtpCode.expires_at - timedelta(hours=1)))
@@ -72,7 +91,7 @@ async def test_expired_code_rejected(client: AsyncClient) -> None:
 
 
 async def test_bad_or_stale_ticket_rejected(client: AsyncClient) -> None:
-    data = await signup(client)
+    data = await _signup(client)
     ticket = (await _start(client))["ticket"]
     code = sms_code()
     assert (await _verify(client, "garbage", code)).status_code == 401
@@ -88,8 +107,8 @@ async def test_bad_or_stale_ticket_rejected(client: AsyncClient) -> None:
 
 
 async def test_code_is_bound_to_its_user(client: AsyncClient) -> None:
-    await signup(client)
-    other = await signup(client, email="other@example.com")
+    await _signup(client)
+    other = await _signup(client, email="other@example.com")
     ticket = (await _start(client))["ticket"]
     code = sms_code()
     # The other user's ticket cannot use Priya's code.
@@ -99,7 +118,7 @@ async def test_code_is_bound_to_its_user(client: AsyncClient) -> None:
 
 
 async def test_resend_waits_a_minute(client: AsyncClient) -> None:
-    await signup(client)
+    await _signup(client)
     ticket = (await _start(client))["ticket"]
     res = await client.post("/auth/login/send-code", json={"ticket": ticket})
     assert res.status_code == 429
@@ -112,7 +131,7 @@ async def test_resend_waits_a_minute(client: AsyncClient) -> None:
 
 
 async def test_old_user_without_mobile_must_add_one(client: AsyncClient, sms_outbox: list) -> None:
-    await signup(client)
+    await _signup(client)
     async with SessionLocal() as db:
         await db.execute(update(User).values(phone=None, phone_verified_at=None))
         await db.commit()
@@ -139,7 +158,7 @@ async def test_old_user_without_mobile_must_add_one(client: AsyncClient, sms_out
 
 
 async def test_saved_mobile_cannot_be_swapped_at_login(client: AsyncClient) -> None:
-    await signup(client)
+    await _signup(client)
     ticket = (await _start(client))["ticket"]
     code = sms_code()
     # A phone sent along is ignored when one is on file: the code still goes to the saved one.

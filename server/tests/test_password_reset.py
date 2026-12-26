@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.core.db import SessionLocal
 from app.models import AuditLog
-from tests.conftest import PHONE, bearer, login, signup, sms_code
+from tests.conftest import PHONE, bearer, login, require_login_code, signup, sms_code
 
 EMAIL = "priya@example.com"
 NEW = "a-brand-new-password"
@@ -74,7 +74,8 @@ async def test_unknown_email_gets_the_same_answer(
 
 
 async def test_login_code_cannot_reset_password(client: AsyncClient, outbox: list[dict]) -> None:
-    await signup(client)
+    data = await signup(client)
+    await require_login_code(client, data["access_token"], data["user"]["id"])
     await _forgot(client)
     mail_code = _reset_mail_code(outbox)
     # A login code sent after the reset code is for another purpose.

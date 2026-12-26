@@ -47,10 +47,14 @@ function useStartSession() {
   }
 }
 
-/** Step 1 of login: checks the password and sends the SMS code. No session yet. */
+/** Step 1 of login: checks the password. Signs in at once unless the SMS code is on for this person; then it sends the code. */
 export function useLogin() {
+  const startSession = useStartSession()
   return useMutation({
     mutationFn: async (body: LoginRequest) => (await api.post<LoginChallenge>(API_ROUTES.auth.login, body)).data,
+    onSuccess: (res) => {
+      if (res.session) startSession(res.session)
+    },
   })
 }
 

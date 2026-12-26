@@ -164,14 +164,24 @@ async def signup(
 
 
 async def login(client: AsyncClient, email: str, password: str) -> dict:
-    """Both login steps: password, then the SMS code. Returns the token response."""
+    """Log in: password, then the SMS code if it is turned on for them. Returns the tokens."""
     res = await client.post("/auth/login", json={"email": email, "password": password})
     assert res.status_code == 200, res.text
+    if res.json()["session"]:
+        return res.json()["session"]
     ticket = res.json()["ticket"]
     # The password step just sent exactly one SMS: the login code.
     res = await client.post("/auth/login/verify", json={"ticket": ticket, "otp": _SMS[-1]["code"]})
     assert res.status_code == 200, res.text
     return res.json()
+
+
+async def require_login_code(client: AsyncClient, admin_token: str, user_id: int) -> None:
+    """Turn on the SMS code at login for this person (off by default)."""
+    res = await client.patch(
+        f"/users/{user_id}", json={"login_otp_required": True}, headers=bearer(admin_token)
+    )
+    assert res.status_code == 200, res.text
 
 
 def bearer(token: str) -> dict[str, str]:

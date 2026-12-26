@@ -76,6 +76,7 @@ async def build_user_read(db: AsyncSession, user: User) -> UserRead:
         email=user.email,
         full_name=user.full_name,
         phone=user.phone,
+        login_otp_required=user.login_otp_required,
         global_role=user.global_role,
         is_active=user.is_active,
         must_change_password=user.must_change_password,

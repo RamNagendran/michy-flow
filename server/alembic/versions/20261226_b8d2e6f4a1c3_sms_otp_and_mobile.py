@@ -1,4 +1,4 @@
-"""mobile number on users; one table for every kind of OTP (sign-up, login, password reset)
+"""mobile number on users, optional SMS code at login per user; one table for every kind of OTP
 
 Codes now carry a purpose, so a login code can never be used to reset a password. The old
 email_otps rows are short-lived codes, so they are simply dropped.
@@ -23,6 +23,10 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("users", sa.Column("phone", sa.String(10), nullable=True))
     op.add_column("users", sa.Column("phone_verified_at", sa.DateTime(timezone=True)))
+    op.add_column(
+        "users",
+        sa.Column("login_otp_required", sa.Boolean(), server_default=sa.false(), nullable=False),
+    )
     op.create_table(
         "otp_codes",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -60,5 +64,6 @@ def downgrade() -> None:
         sa.UniqueConstraint("email", name="uq_email_otps_email"),
     )
     op.drop_table("otp_codes")
+    op.drop_column("users", "login_otp_required")
     op.drop_column("users", "phone_verified_at")
     op.drop_column("users", "phone")
