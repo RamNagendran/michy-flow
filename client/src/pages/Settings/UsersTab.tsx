@@ -82,7 +82,7 @@ export default function UsersTab() {
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const list = (users.data ?? []).filter(
-      (u) => (!needle || `${u.full_name} ${u.email}`.toLowerCase().includes(needle)) && inCompany(u, companyId) && hasRole(u, role, companyId) && (active === undefined || u.is_active === active),
+      (u) => (!needle || `${u.full_name} ${u.email} ${u.phone ?? ''}`.toLowerCase().includes(needle)) && inCompany(u, companyId) && hasRole(u, role, companyId) && (active === undefined || u.is_active === active),
     )
     return sort === 'name' ? list : [...list].sort(bySignIn(sort === 'recent' ? -1 : 1))
   }, [users.data, q, companyId, role, active, sort])
@@ -117,6 +117,15 @@ export default function UsersTab() {
       </span>
     </span>
   )
+  // People made before mobile login have none until they add it at their next sign-in.
+  const mobileText = (u: ManagedUser) =>
+    u.phone ? (
+      <span style={{ whiteSpace: 'nowrap' }}>+91 {u.phone}</span>
+    ) : (
+      <Tooltip title="They will add and verify it at their next sign-in">
+        <span className="faint">Not added yet</span>
+      </Tooltip>
+    )
   const statusTag = (u: ManagedUser) =>
     !u.is_active ? (
       <Tag>Deactivated</Tag>
@@ -146,7 +155,7 @@ export default function UsersTab() {
       </Dropdown>
     )
 
-  const search = <Input prefix={<SearchOutlined className="faint" />} placeholder="Search name or email" allowClear value={q} onChange={(e) => setQ(e.target.value)} style={mobile ? { flex: 1, minWidth: 0 } : { width: 240 }} />
+  const search = <Input prefix={<SearchOutlined className="faint" />} placeholder="Search name, email or mobile" allowClear value={q} onChange={(e) => setQ(e.target.value)} style={mobile ? { flex: 1, minWidth: 0 } : { width: 240 }} />
   const companySelect = (width: number | string) => (
     <Select placeholder="All companies" allowClear showSearch optionFilterProp="label" value={companyId} onChange={setCompanyId} options={(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))} style={{ width }} />
   )
@@ -241,6 +250,7 @@ export default function UsersTab() {
             title: person(u),
             extra: userActions(u),
             lines: [
+              mobileText(u),
               <AccessCell user={u} />,
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {statusTag(u)}
@@ -261,6 +271,7 @@ export default function UsersTab() {
               title: 'Person',
               render: (_, u) => person(u),
             },
+            { title: 'Mobile', render: (_, u) => mobileText(u) },
             { title: 'Access', render: (_, u) => <AccessCell user={u} /> },
             {
               title: 'Status',

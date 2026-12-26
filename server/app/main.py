@@ -18,6 +18,7 @@ from app.routers import (
     analytics,
     audit,
     auth,
+    auth_otp,
     catalog,
     companies,
     debit_notes,
@@ -150,6 +151,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(auth_otp.router)
     app.include_router(catalog.router)
     app.include_router(companies.router)
     app.include_router(users.router)

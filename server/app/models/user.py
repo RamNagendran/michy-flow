@@ -26,6 +26,10 @@ class User(TimestampMixin, Base):
     # Stored lowercased; unique among active users across all accounts (see __table_args__).
     email: Mapped[str] = mapped_column(String(320), index=True)
     full_name: Mapped[str] = mapped_column(String(200))
+    # 10-digit Indian mobile number. Every login sends an SMS code here. None only for people
+    # made before mobile login; they must add and verify one at their next login.
+    phone: Mapped[str | None] = mapped_column(String(10))
+    phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     password_hash: Mapped[str] = mapped_column(String(255))
     # Set for Super Admin and CEO. Company-level people have None and get access via memberships.
     global_role: Mapped[str | None] = mapped_column(String(20), index=True)

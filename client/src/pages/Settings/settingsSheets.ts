@@ -12,6 +12,7 @@ export const userSheet = (rows: ManagedUser[]) =>
   sheet('People', rows, [
     { title: 'Name', value: (u) => u.full_name },
     { title: 'Email', value: (u) => u.email },
+    { title: 'Mobile', value: (u) => (u.phone ? `+91 ${u.phone}` : 'Not added yet') },
     { title: 'Access', value: accessText },
     { title: 'Status', value: (u) => (!u.is_active ? 'Deactivated' : u.must_change_password ? 'Awaiting first sign-in' : 'Active') },
     { title: 'Last sign-in', value: (u) => u.last_login_at, kind: 'datetime' },

@@ -51,7 +51,7 @@ _TABLES = (
     "debit_notes",
     "stock_checks",
     "stock_check_lines",
-    "email_otps",
+    "otp_codes",
 )
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -79,6 +79,8 @@ async def dispose_engine() -> AsyncIterator[None]:
 
 # Shared with the signup() helper, which has no access to fixtures.
 _SENT: list[dict] = []
+_SMS: list[dict] = []
+PHONE = "9876543210"
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +98,34 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     return sent
 
 
+@pytest.fixture(autouse=True)
+def sms_outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """SMS codes the app would send, caught here instead of going to MSG91."""
+    from app.services import sms_service
+
+    sent = _SMS
+    sent.clear()
+
+    async def fake_send(phone: str, code: str) -> None:
+        sent.append({"to": phone, "code": code})
+
+    monkeypatch.setattr(sms_service, "send_otp", fake_send)
+    return sent
+
+
+def sms_code(phone: str = PHONE) -> str:
+    """The latest SMS code sent to this mobile."""
+    return next(m["code"] for m in reversed(_SMS) if m["to"] == phone)
+
+
+def phone_for(email: str) -> str:
+    """A valid mobile number, the same for the same email."""
+    import hashlib
+
+    digits = "".join(str(b % 10) for b in hashlib.sha256(email.lower().encode()).digest()[:9])
+    return "9" + digits
+
+
 def otp_from(outbox: list[dict], email: str) -> str:
     """The code in the latest code mail (sign-up or new person) sent to this address."""
     email = email.lower()
@@ -111,20 +141,36 @@ async def client() -> AsyncIterator[AsyncClient]:
         yield c
 
 
-async def signup(client: AsyncClient, email: str = "priya@example.com", **extra: str) -> dict:
-    res = await client.post("/auth/signup/otp", json={"email": email, "full_name": "Priya Sundar"})
+async def signup(
+    client: AsyncClient, email: str = "priya@example.com", phone: str = PHONE, **extra: str
+) -> dict:
+    res = await client.post(
+        "/auth/signup/otp", json={"email": email, "phone": phone, "full_name": "Priya Sundar"}
+    )
     assert res.status_code == 202, res.text
-    otp = otp_from(_SENT, email)
     body = {
         "account_name": "Acme Rubbers",
         "full_name": "Priya Sundar",
         "email": email,
+        "phone": phone,
         "password": "correct-horse-battery",
-        "otp": otp,
+        "email_otp": otp_from(_SENT, email),
+        "phone_otp": sms_code(phone),
         **extra,
     }
     res = await client.post("/auth/signup", json=body)
     assert res.status_code == 201, res.text
+    return res.json()
+
+
+async def login(client: AsyncClient, email: str, password: str) -> dict:
+    """Both login steps: password, then the SMS code. Returns the token response."""
+    res = await client.post("/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200, res.text
+    ticket = res.json()["ticket"]
+    # The password step just sent exactly one SMS: the login code.
+    res = await client.post("/auth/login/verify", json={"ticket": ticket, "otp": _SMS[-1]["code"]})
+    assert res.status_code == 200, res.text
     return res.json()
 
 
@@ -166,11 +212,21 @@ async def create_company(client: AsyncClient, token: str, code: str = "MR", **ex
 async def create_user(client: AsyncClient, token: str, email: str, **access: object) -> dict:
     """Create a user as the Super Admin. Returns {"user": ..., "temporary_password": ...}."""
     name = email.split("@")[0].title()
+    phone = phone_for(email)
     res = await client.post(
-        "/users/otp", json={"email": email, "full_name": name}, headers=bearer(token)
+        "/users/otp",
+        json={"email": email, "phone": phone, "full_name": name},
+        headers=bearer(token),
     )
     assert res.status_code == 202, res.text
-    body = {"email": email, "full_name": name, "otp": otp_from(_SENT, email), **access}
+    body = {
+        "email": email,
+        "phone": phone,
+        "full_name": name,
+        "email_otp": otp_from(_SENT, email),
+        "phone_otp": sms_code(phone),
+        **access,
+    }
     res = await client.post("/users", json=body, headers=bearer(token))
     assert res.status_code == 201, res.text
     return res.json()
@@ -179,12 +235,11 @@ async def create_user(client: AsyncClient, token: str, email: str, **access: obj
 async def login_new_user(client: AsyncClient, created: dict) -> str:
     """Sign in with the temporary password, set a real one, and return a usable access token."""
     email, temp = created["user"]["email"], created["temporary_password"]
-    res = await client.post("/auth/login", json={"email": email, "password": temp})
-    assert res.status_code == 200, res.text
+    tokens = await login(client, email, temp)
     res = await client.post(
         "/auth/change-password",
         json={"current_password": temp, "new_password": "a-proper-password"},
-        headers=bearer(res.json()["access_token"]),
+        headers=bearer(tokens["access_token"]),
     )
     assert res.status_code == 200, res.text
     return res.json()["access_token"]

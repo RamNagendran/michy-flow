@@ -9,6 +9,10 @@ export const API_ROUTES = {
     signup: '/auth/signup',
     signupOtp: '/auth/signup/otp',
     login: '/auth/login',
+    loginSendCode: '/auth/login/send-code',
+    loginVerify: '/auth/login/verify',
+    forgotPassword: '/auth/password/forgot',
+    resetPassword: '/auth/password/reset',
     refresh: '/auth/refresh',
     me: '/auth/me',
     changePassword: '/auth/change-password',
@@ -87,4 +91,13 @@ export const API_ROUTES = {
 } as const
 
 /** Auth calls where a 401 means "wrong credentials", not "access token expired". */
-export const NO_REFRESH_ROUTES: readonly string[] = [API_ROUTES.auth.login, API_ROUTES.auth.signup, API_ROUTES.auth.signupOtp, API_ROUTES.auth.refresh]
+export const NO_REFRESH_ROUTES: readonly string[] = [
+  API_ROUTES.auth.login,
+  API_ROUTES.auth.loginSendCode,
+  API_ROUTES.auth.loginVerify,
+  API_ROUTES.auth.forgotPassword,
+  API_ROUTES.auth.resetPassword,
+  API_ROUTES.auth.signup,
+  API_ROUTES.auth.signupOtp,
+  API_ROUTES.auth.refresh,
+]

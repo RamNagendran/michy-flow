@@ -16,7 +16,7 @@ from app.schemas.user import (
     UserUpdate,
     UserWithPassword,
 )
-from app.services import email_service, email_templates, otp_service, user_service
+from app.services import email_service, email_templates, otp_service, sms_service, user_service
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -38,20 +38,23 @@ async def send_user_otp(
     actor: User = Depends(_manage),
     db: AsyncSession = Depends(get_db),
 ) -> SignupOtpResponse:
-    """Mail a code to the new person. They read it out to the Super Admin, who sends it
-    with POST /users to finish."""
+    """Mail one code and SMS another to the new person. They read both out to the Super Admin,
+    who sends them with POST /users to finish."""
     organisation = actor.account.name
     try:
-        code = await user_service.request_otp(db, actor, data.email, request)
+        email_code, phone_code = await user_service.request_otp(
+            db, actor, data.email, data.phone, request
+        )
     except otp_service.OtpCooldownError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Please wait {exc.wait_seconds} seconds before sending a new code",
         ) from exc
     mail = email_templates.member_otp(
-        data.full_name, code, otp_service.OTP_MINUTES, actor.full_name, organisation
+        data.full_name, email_code, otp_service.OTP_MINUTES, actor.full_name, organisation
     )
     background.add_task(email_service.deliver, data.email, *mail)
+    background.add_task(sms_service.send_otp, data.phone, phone_code)
     return SignupOtpResponse(
         expires_in_minutes=otp_service.OTP_MINUTES,
         resend_after_seconds=otp_service.RESEND_SECONDS,

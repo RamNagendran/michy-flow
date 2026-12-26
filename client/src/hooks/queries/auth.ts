@@ -3,7 +3,20 @@ import { api } from '../../services/api'
 import { API_ROUTES } from '../../utils/apiRoutes'
 import { useAppDispatch, useAppSelector } from '../../statemanager/hooks'
 import { sessionStarted } from '../../statemanager/slices/authSlice'
-import type { AuthUser, ChangePasswordRequest, LoginRequest, SignupOtpRequest, SignupOtpResponse, SignupRequest, TokenResponse } from '../../types/auth'
+import type {
+  AuthUser,
+  ChangePasswordRequest,
+  ForgotPasswordRequest,
+  LoginChallenge,
+  LoginRequest,
+  LoginSendCodeRequest,
+  LoginVerifyRequest,
+  ResetPasswordRequest,
+  SignupOtpRequest,
+  SignupOtpResponse,
+  SignupRequest,
+  TokenResponse,
+} from '../../types/auth'
 import { markActivity } from '../useIdleLogout'
 import { useNotify } from '../useNotify'
 
@@ -34,15 +47,46 @@ function useStartSession() {
   }
 }
 
+/** Step 1 of login: checks the password and sends the SMS code. No session yet. */
 export function useLogin() {
+  return useMutation({
+    mutationFn: async (body: LoginRequest) => (await api.post<LoginChallenge>(API_ROUTES.auth.login, body)).data,
+  })
+}
+
+/** Resends the login code, or sends it to the mobile being added (first login without one). */
+export function useLoginSendCode() {
+  return useMutation({
+    mutationFn: async (body: LoginSendCodeRequest) => (await api.post<LoginChallenge>(API_ROUTES.auth.loginSendCode, body)).data,
+  })
+}
+
+/** Step 2 of login: the SMS code starts the session. */
+export function useLoginVerify() {
   const startSession = useStartSession()
   return useMutation({
-    mutationFn: async (body: LoginRequest) => (await api.post<TokenResponse>(API_ROUTES.auth.login, body)).data,
+    mutationFn: async (body: LoginVerifyRequest) => (await api.post<TokenResponse>(API_ROUTES.auth.loginVerify, body)).data,
     onSuccess: startSession,
   })
 }
 
-/** Mails a 6-digit code to the email; sign-up needs it. */
+/** Mails one code and sends one by SMS, if the account exists. The answer is the same either way. */
+export function useForgotPassword() {
+  return useMutation({
+    mutationFn: async (body: ForgotPasswordRequest) => (await api.post<SignupOtpResponse>(API_ROUTES.auth.forgotPassword, body)).data,
+  })
+}
+
+/** Both codes right: sets the new password and signs out every session. */
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: async (body: ResetPasswordRequest) => {
+      await api.post(API_ROUTES.auth.resetPassword, body)
+    },
+  })
+}
+
+/** Mails one 6-digit code and sends another by SMS; sign-up needs both. */
 export function useSignupOtp() {
   return useMutation({
     mutationFn: async (body: SignupOtpRequest) => (await api.post<SignupOtpResponse>(API_ROUTES.auth.signupOtp, body)).data,

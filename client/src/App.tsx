@@ -19,6 +19,7 @@ function page<P extends object = object>(load: () => Promise<{ default: Componen
 }
 
 const Login = lazy(() => import('./pages/Login'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 // const Signup = lazy(() => import('./pages/Signup'))
 const NotFound = page(() => import('./pages/NotFound'))
 const ChangePassword = page(() => import('./pages/ChangePassword'))
@@ -89,6 +90,7 @@ export default function App() {
           <Routes>
             <Route element={<PublicRoute />}>
               <Route path="/login" element={<Login />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
               {/* <Route path="/signup" element={<Signup />} /> */}
             </Route>
 

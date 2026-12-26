@@ -7,12 +7,14 @@ import { errorMessage } from '../../services/apiError'
 import type { Company, CompanyRole, Duty, GlobalRole, ManagedUser, MembershipInput, UserWithPassword } from '../../types/auth'
 import { companyRoleLabel, dutyLabel, globalRoleLabel, roleDescription } from '../../utils/permissions'
 import { requiredMark } from '../../utils/formMarks'
+import { cleanMobile, mobileRules } from '../../utils/mobile'
 
 type Level = 'company' | 'global'
 
 interface FormValues {
   full_name: string
   email: string
+  phone: string
   level: Level
   global_role?: GlobalRole
   memberships: MembershipInput[]
@@ -42,12 +44,14 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
   const setAccess = useSetUserAccess()
   const sendOtp = useSendUserOtp()
   const editing = !!user
-  // A new person must prove the email is theirs: we mail them a code, they read it out to you.
+  // A new person must prove the email and mobile are theirs: we mail one code and SMS another, they read both out to you.
   const email = (Form.useWatch('email', form) ?? '').trim().toLowerCase()
+  const phone = Form.useWatch('phone', form) ?? ''
   const [sentTo, setSentTo] = useState('')
-  const [otp, setOtp] = useState('')
+  const [emailOtp, setEmailOtp] = useState('')
+  const [phoneOtp, setPhoneOtp] = useState('')
   const { waitSeconds, start: startTimer } = useResendTimer()
-  const codeSent = !editing && !!sentTo && sentTo === email
+  const codeSent = !editing && !!sentTo && sentTo === `${email}|${phone}`
   const mutation = user ? setAccess : codeSent ? create : sendOtp
   const initialValues: Partial<FormValues> = {
     level: user?.global_role ? 'global' : 'company',
@@ -61,24 +65,25 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
       memberships: v.level === 'company' ? v.memberships.map((m) => ({ ...m, duties: m.role === 'operator' ? m.duties : [] })) : [],
     }
     if (user) setAccess.mutate({ id: user.id, body: access }, { onSuccess: onClose })
-    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), otp }, { onSuccess: onCreated })
+    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone, email_otp: emailOtp, phone_otp: phoneOtp }, { onSuccess: onCreated })
     else sendCode(v)
   }
 
-  const sendCode = (v: Pick<FormValues, 'email' | 'full_name'>) =>
+  const sendCode = (v: Pick<FormValues, 'email' | 'phone' | 'full_name'>) =>
     sendOtp.mutate(
-      { email: v.email.trim(), full_name: v.full_name.trim() },
+      { email: v.email.trim(), phone: v.phone, full_name: v.full_name.trim() },
       {
         onSuccess: (res) => {
-          setSentTo(v.email.trim().toLowerCase())
-          setOtp('')
+          setSentTo(`${v.email.trim().toLowerCase()}|${v.phone}`)
+          setEmailOtp('')
+          setPhoneOtp('')
           create.reset()
           startTimer(res.resend_after_seconds)
         },
       },
     )
   const resend = () => {
-    const v = form.getFieldsValue(['email', 'full_name'])
+    const v = form.getFieldsValue(['email', 'phone', 'full_name'])
     sendCode(v)
   }
 
@@ -89,8 +94,8 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
     <Modal
       open
       title={editing ? `Access for ${user.full_name}` : 'Add a person'}
-      okText={editing ? 'Save access' : codeSent ? 'Verify and add person' : 'Send code to their email'}
-      okButtonProps={{ disabled: codeSent && otp.length !== 6 }}
+      okText={editing ? 'Save access' : codeSent ? 'Verify and add person' : 'Send codes to their email and mobile'}
+      okButtonProps={{ disabled: codeSent && (emailOtp.length !== 6 || phoneOtp.length !== 6) }}
       onCancel={onClose}
       onOk={() => form.submit()}
       confirmLoading={mutation.isPending}
@@ -108,21 +113,31 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
             <Form.Item label="Work email" name="email" rules={[{ required: true, type: 'email', message: 'Enter a valid email' }]}>
               <Input placeholder="name@michy.in" autoComplete="off" />
             </Form.Item>
+            <Form.Item label="Mobile number" name="phone" rules={mobileRules} normalize={cleanMobile}>
+              <Input addonBefore="+91" placeholder="10-digit mobile number" inputMode="numeric" maxLength={10} autoComplete="off" />
+            </Form.Item>
           </div>
         )}
 
         {codeSent && (
           <div style={{ background: '#fdeef2', borderRadius: 12, padding: '14px 16px', marginBottom: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, marginBottom: 4 }}>
-              <MailOutlined style={{ color: '#D82E54' }} /> Code sent to {sentTo}
+              <MailOutlined style={{ color: '#D82E54' }} /> Codes sent to {email} and +91 {phone}
             </div>
             <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-              Ask them for the 6-digit code and type it here. It works for 10 minutes.
+              Ask them for both 6-digit codes (one in the mail, one in the SMS) and type them here. They work for 10 minutes.
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <Input.OTP length={6} value={otp} onChange={setOtp} formatter={(v) => v.replace(/\D/g, '')} disabled={create.isPending} autoFocus />
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Mail code</div>
+                <Input.OTP length={6} value={emailOtp} onChange={setEmailOtp} formatter={(v) => v.replace(/\D/g, '')} disabled={create.isPending} autoFocus />
+              </div>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>SMS code</div>
+                <Input.OTP length={6} value={phoneOtp} onChange={setPhoneOtp} formatter={(v) => v.replace(/\D/g, '')} disabled={create.isPending} />
+              </div>
               <Button type="link" style={{ padding: 0 }} onClick={resend} loading={sendOtp.isPending} disabled={waitSeconds > 0 || create.isPending}>
-                {waitSeconds > 0 ? `Resend code in ${waitSeconds}s` : 'Resend code'}
+                {waitSeconds > 0 ? `Resend codes in ${waitSeconds}s` : 'Resend codes'}
               </Button>
             </div>
           </div>

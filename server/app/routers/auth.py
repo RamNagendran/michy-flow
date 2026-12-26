@@ -8,7 +8,6 @@ from app.core.rate_limit import limiter
 from app.models import User
 from app.schemas.user import (
     ChangePasswordRequest,
-    LoginRequest,
     RefreshRequest,
     SignupOtpRequest,
     SignupOtpResponse,
@@ -16,14 +15,11 @@ from app.schemas.user import (
     TokenResponse,
     UserRead,
 )
-from app.services import auth_service, email_service, email_templates, otp_service
+from app.services import auth_service, email_service, email_templates, otp_service, sms_service
 from app.services.access_service import build_user_read
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-_INVALID_CREDENTIALS = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
-)
 _SIGNUP_CONFLICT = HTTPException(
     status_code=status.HTTP_409_CONFLICT, detail="Could not create an account with these details"
 )
@@ -42,10 +38,11 @@ async def signup_otp(
     background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> SignupOtpResponse:
-    """Mail a 6-digit code to the email. The mail goes out after the response, so this is fast."""
+    """Send two 6-digit codes: one to the email, one by SMS to the mobile. Both go out after
+    the response, so this is fast."""
     _check_signup_open()
     try:
-        code = await auth_service.request_signup_otp(db, data.email)
+        email_code, phone_code = await auth_service.request_signup_otp(db, data.email, data.phone)
     except auth_service.EmailAlreadyRegisteredError as exc:
         raise _SIGNUP_CONFLICT from exc
     except otp_service.OtpCooldownError as exc:
@@ -53,8 +50,9 @@ async def signup_otp(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Please wait {exc.wait_seconds} seconds before asking for a new code",
         ) from exc
-    subject, html, text = email_templates.signup_otp(data.full_name, code, otp_service.OTP_MINUTES)
-    background.add_task(email_service.deliver, data.email, subject, html, text)
+    mail = email_templates.signup_otp(data.full_name, email_code, otp_service.OTP_MINUTES)
+    background.add_task(email_service.deliver, data.email, *mail)
+    background.add_task(sms_service.send_otp, data.phone, phone_code)
     return SignupOtpResponse(
         expires_in_minutes=otp_service.OTP_MINUTES,
         resend_after_seconds=otp_service.RESEND_SECONDS,
@@ -77,22 +75,10 @@ async def signup(
     except otp_service.InvalidOtpError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Wrong or expired code. Check the mail or ask for a new code.",
+            detail="Wrong or expired code. Check the mail and SMS, or ask for new codes.",
         ) from exc
     subject, html, text = email_templates.welcome(user.full_name, user.account.name)
     background.add_task(email_service.deliver, user.email, subject, html, text)
-    return await auth_service.issue_tokens(db, user)
-
-
-@router.post("/login", response_model=TokenResponse)
-@limiter.limit("5/minute")
-async def login(
-    request: Request, data: LoginRequest, db: AsyncSession = Depends(get_db)
-) -> TokenResponse:
-    try:
-        user = await auth_service.authenticate(db, data.email, data.password, request)
-    except auth_service.InvalidCredentialsError as exc:
-        raise _INVALID_CREDENTIALS from exc
     return await auth_service.issue_tokens(db, user)
 
 

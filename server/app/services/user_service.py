@@ -9,13 +9,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import now
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError, log_db_conflict
+from app.core.phone import mask_mobile
 from app.core.security import hash_password
 from app.models import CompanyMembership, User
 from app.models.enums import GlobalRole
 from app.schemas.user import AccessInput, MembershipInput, UserCreate, UserUpdate
 from app.services import audit_service, company_service, otp_service
 from app.services.auth_service import email_in_use, normalize_email
+from app.services.otp_service import Purpose
 
 # No look-alike characters (0/O, 1/l/I), so a password read out over the phone is typed right.
 _PASSWORD_ALPHABET = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
@@ -107,9 +110,10 @@ async def _commit_and_reload(db: AsyncSession, user: User) -> User:
 
 
 async def request_otp(
-    db: AsyncSession, actor: User, email: str, request: Request | None = None
-) -> str:
-    """Mail-able code proving the new person owns this email. Returns the code."""
+    db: AsyncSession, actor: User, email: str, phone: str, request: Request | None = None
+) -> tuple[str, str]:
+    """Two codes proving the new person owns this email and this mobile: one to mail, one to
+    SMS. Returns (email code, phone code)."""
     email = normalize_email(email)
     if await email_in_use(db, email):
         raise ConflictError("A user with this email already exists")
@@ -119,11 +123,14 @@ async def request_otp(
         actor=actor,
         action="user_code_sent",
         entity_type="user",
-        details={"email": email},
+        details={"email": email, "phone": mask_mobile(phone)},
         request=request,
     )
-    # issue() commits, saving the audit row with the code.
-    return await otp_service.issue(db, email)
+    # issue_many() commits, saving the audit row with the codes.
+    email_code, phone_code = await otp_service.issue_many(
+        db, (Purpose.MEMBER_EMAIL, email), (Purpose.MEMBER_PHONE, phone)
+    )
+    return email_code, phone_code
 
 
 async def create(
@@ -134,16 +141,19 @@ async def create(
     if await email_in_use(db, email):
         raise ConflictError("A user with this email already exists")
     try:
-        await otp_service.check(db, email, data.otp)
+        await otp_service.check(db, Purpose.MEMBER_EMAIL, email, data.email_otp)
+        await otp_service.check(db, Purpose.MEMBER_PHONE, data.phone, data.phone_otp)
     except otp_service.InvalidOtpError as exc:
         raise AppError(
-            "Wrong or expired code. Ask the person to check their mail, or send a new code.",
+            "Wrong or expired code. Ask the person to check their mail and SMS, or send new codes.",
             code="invalid_otp",
         ) from exc
     password = generate_temporary_password()
     user = User(
         account_id=actor.account_id,
         email=normalize_email(data.email),
+        phone=data.phone,
+        phone_verified_at=now(),
         full_name=data.full_name,
         password_hash=hash_password(password),
         global_role=data.global_role,
@@ -158,7 +168,8 @@ async def create(
         await db.rollback()
         log_db_conflict(exc, "duplicate_user")
         raise ConflictError("A user with this email already exists") from exc
-    await otp_service.consume(db, email)
+    await otp_service.consume(db, Purpose.MEMBER_EMAIL, email)
+    await otp_service.consume(db, Purpose.MEMBER_PHONE, data.phone)
     audit_service.record(
         db,
         account_id=actor.account_id,
@@ -166,7 +177,12 @@ async def create(
         action="user_created",
         entity_type="user",
         entity_id=user.id,
-        details={"email": user.email, "email_verified": True, **_access_summary(data)},
+        details={
+            "email": user.email,
+            "email_verified": True,
+            "phone_verified": True,
+            **_access_summary(data),
+        },
         request=request,
     )
     return await _commit_and_reload(db, user), password
