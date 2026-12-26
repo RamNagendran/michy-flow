@@ -154,6 +154,7 @@ async def create(
         email=normalize_email(data.email),
         phone=data.phone,
         phone_verified_at=now(),
+        login_otp_required=data.login_otp_required,
         full_name=data.full_name,
         password_hash=hash_password(password),
         global_role=data.global_role,
@@ -210,6 +211,12 @@ async def update(
     if "full_name" in changes:
         changes["full_name"] = changes["full_name"].strip()
     before = audit_service.changes_of(user, changes)
+    if "phone" in before:
+        # Only the last 4 digits go in the log.
+        old, new = before["phone"]
+        before["phone"] = [mask_mobile(old) if old else None, mask_mobile(new)]
+        # An admin typed it, so it is not verified until an SMS code to it is entered right.
+        user.phone_verified_at = None
     for key, value in changes.items():
         setattr(user, key, value)
     if "is_active" in changes:

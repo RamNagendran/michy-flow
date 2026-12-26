@@ -71,11 +71,15 @@ async def login(
     background: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> LoginChallenge:
-    """Step 1: email + password. Sends the SMS code at once when a mobile is on file."""
+    """Step 1: email + password. People without the SMS code turned on are signed in here.
+    For the rest, the SMS code goes out at once when a mobile is on file."""
     try:
         user = await auth_service.check_password(db, data.email, data.password, request)
     except auth_service.InvalidCredentialsError as exc:
         raise _INVALID_CREDENTIALS from exc
+    if not user.login_otp_required:
+        user = await login_service.sign_in_without_code(db, user, request)
+        return LoginChallenge(session=await auth_service.issue_tokens(db, user))
     ticket = login_service.make_ticket(user)
     if not user.phone:
         return _challenge(ticket, None)

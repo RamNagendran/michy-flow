@@ -79,6 +79,8 @@ interface UserBase {
   full_name: string
   /** 10-digit mobile; login codes go here by SMS. null only for people made before mobile login. */
   phone: string | null
+  /** When on, every login needs an SMS code too. Off by default; set by whoever manages users. */
+  login_otp_required: boolean
   global_role: GlobalRole | null
   is_active: boolean
   must_change_password: boolean
@@ -124,11 +126,14 @@ export interface UserCreateRequest extends AccessInput {
   email_otp: string
   /** The code sent to the person's mobile by SMS. */
   phone_otp: string
+  login_otp_required: boolean
 }
 
 export interface UserUpdateRequest {
   full_name?: string
   is_active?: boolean
+  phone?: string
+  login_otp_required?: boolean
 }
 
 export interface UserWithPassword {
@@ -195,9 +200,13 @@ export interface SignupOtpRequest {
   full_name: string
 }
 
-/** Password was right; the login finishes with an SMS code. needs_phone: no mobile yet, ask for one first. */
+/**
+ * Password was right. session set: no SMS code is needed for this person, they are signed in.
+ * Otherwise the login finishes with an SMS code sent with ticket. needs_phone: no mobile yet, ask for one first.
+ */
 export interface LoginChallenge {
-  ticket: string
+  session: TokenResponse | null
+  ticket: string | null
   needs_phone: boolean
   phone_masked: string | null
   expires_in_minutes: number
