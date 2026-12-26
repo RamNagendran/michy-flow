@@ -52,6 +52,8 @@ services:
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-noreply@michyconnect.in}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Michy Group of Companies}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_OTP_TEMPLATE_ID: ${MSG91_OTP_TEMPLATE_ID:-6b2f7353065130f93d0d1ed2}
     mem_limit: 1800m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
