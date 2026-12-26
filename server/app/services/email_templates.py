@@ -249,3 +249,55 @@ Do not share this password with anyone.</p>"""
         "This is an automatic mail. Please do not reply."
     )
     return subject, _layout(f"Your {organisation} account is ready.", body), text
+
+
+def reset_otp(name: str, code: str, minutes: int) -> tuple[str, str, str]:
+    """First of the two reset codes; the second comes by SMS to their mobile."""
+    subject = f"{code} is your Michy Group of Companies password reset code"
+    body = _code_mail(
+        "Your password reset code",
+        f"{escape(_greeting(name))}<br>"
+        "Someone asked to reset your password. Enter this code, and the code sent by SMS to "
+        "your mobile, on the reset page.",
+        code,
+        minutes,
+        "Do not share this code with anyone. "
+        "Michy Group of Companies staff will never ask for it.<br>"
+        "If you did not ask for this, ignore this mail. Your password stays the same.",
+    )
+    text = (
+        f"{_greeting(name)}\n\n"
+        f"Your password reset code is: {code}\n"
+        "Enter it, and the code sent by SMS to your mobile, on the reset page.\n\n"
+        f"It works for {minutes} minutes. Do not share it with anyone.\n"
+        "If you did not ask for this, ignore this mail. Your password stays the same.\n\n"
+        "This is an automatic mail. Please do not reply."
+    )
+    return subject, _layout(f"Your password reset code is {code}", body), text
+
+
+def password_changed(name: str) -> tuple[str, str, str]:
+    """Sent after a reset, so the owner notices if it was not them."""
+    subject = "Your Michy Group of Companies password was changed"
+    login_url = _login_url()
+    body = f"""
+<p style="margin:0 0 6px;font-size:13px;font-weight:800;letter-spacing:0.12em;color:{_BRAND};">
+SECURITY ALERT</p>
+<h1 style="margin:0 0 18px;font-size:24px;line-height:1.3;font-weight:800;color:{_INK};">
+Your password was changed</h1>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:{_TEXT};">
+{escape(_greeting(name))}<br>
+Your password was just reset. You have been signed out on every device.</p>
+{_button(login_url)}
+<p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:{_MUTED};">
+<strong style="color:{_TEXT};">Was this not you?</strong> Tell your Super Admin at once.
+They can reset your password and check the activity log.</p>"""
+    text = (
+        f"{_greeting(name)}\n\n"
+        "Your Michy Group of Companies password was just reset. "
+        "You have been signed out on every device.\n\n"
+        "Was this not you? Tell your Super Admin at once.\n\n"
+        f"Sign in here: {login_url}\n\n"
+        "This is an automatic mail. Please do not reply."
+    )
+    return subject, _layout("Your password was changed.", body), text

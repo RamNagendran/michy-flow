@@ -7,7 +7,6 @@ from app.models.catalog_tables import CatalogItem, CompanyType
 from app.models.company import Company
 from app.models.debit_note import DebitNote
 from app.models.document import Document
-from app.models.email_otp import EmailOtp
 from app.models.entries import (
     EntryCounter,
     EntryEvent,
@@ -19,6 +18,7 @@ from app.models.entries import (
 )
 from app.models.membership import CompanyMembership
 from app.models.operator import Machine, Operator
+from app.models.otp_code import OtpCode
 from app.models.party import Party
 from app.models.user import User
 from app.models.wastage import (
@@ -39,11 +39,11 @@ __all__ = [
     "CompanyMembership",
     "DebitNote",
     "Document",
-    "EmailOtp",
     "EntryCounter",
     "EntryEvent",
     "Machine",
     "Operator",
+    "OtpCode",
     "Party",
     "Production",
     "ProductionMaterial",

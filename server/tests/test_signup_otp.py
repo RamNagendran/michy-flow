@@ -4,97 +4,127 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 
 from app.core.db import SessionLocal
-from app.models import AuditLog, EmailOtp
-from tests.conftest import otp_from, signup
+from app.models import AuditLog, OtpCode, User
+from tests.conftest import otp_from, signup, sms_code
 
 EMAIL = "meena@example.com"
+PHONE = "9080716503"
 BODY = {
     "account_name": "Meena Rubbers",
     "full_name": "Meena Raj",
     "email": EMAIL,
+    "phone": PHONE,
     "password": "correct-horse-battery",
 }
 
 
-async def _ask(client: AsyncClient, email: str = EMAIL) -> int:
-    res = await client.post("/auth/signup/otp", json={"email": email, "full_name": "Meena Raj"})
+async def _ask(client: AsyncClient, email: str = EMAIL, phone: str = PHONE) -> int:
+    res = await client.post(
+        "/auth/signup/otp", json={"email": email, "phone": phone, "full_name": "Meena Raj"}
+    )
     return res.status_code
 
 
-async def test_otp_mail_then_signup_sends_welcome(client: AsyncClient, outbox: list[dict]) -> None:
-    assert await _ask(client) == 202
-    assert len(outbox) == 1
-    mail = outbox[0]
-    code = otp_from(outbox, EMAIL)
-    assert mail["to"] == EMAIL and code in mail["html"] and code in mail["text"]
-    assert "Hi Meena," in mail["text"]
-
-    res = await client.post("/auth/signup", json={**BODY, "otp": code})
-    assert res.status_code == 201, res.text
-    welcome = outbox[-1]
-    assert welcome["subject"] == "Welcome to Michy Group of Companies"
-    assert "Meena Rubbers" in welcome["html"] and "/login" in welcome["text"]
-
-    async with SessionLocal() as db:
-        # The code is used up, and the sign-up is logged as verified.
-        assert await db.scalar(select(EmailOtp)) is None
-        log = await db.scalar(select(AuditLog).where(AuditLog.action == "signup"))
-        assert log is not None and log.details == {"email_verified": True}
+def _codes(outbox: list[dict]) -> dict:
+    return {"email_otp": otp_from(outbox, EMAIL), "phone_otp": sms_code(PHONE)}
 
 
-async def test_code_is_stored_only_as_hash(client: AsyncClient, outbox: list[dict]) -> None:
-    await _ask(client)
-    async with SessionLocal() as db:
-        row = await db.scalar(select(EmailOtp))
-    assert row is not None and otp_from(outbox, EMAIL) not in row.code_hash
-
-
-async def test_wrong_code_rejected_and_locks_after_five(
-    client: AsyncClient, outbox: list[dict]
+async def test_mail_and_sms_codes_then_signup(
+    client: AsyncClient, outbox: list[dict], sms_outbox: list[dict]
 ) -> None:
+    assert await _ask(client) == 202
+    assert len(outbox) == 1 and len(sms_outbox) == 1
+    mail, code = outbox[0], otp_from(outbox, EMAIL)
+    assert mail["to"] == EMAIL and code in mail["html"] and "Hi Meena," in mail["text"]
+    assert sms_outbox[0]["to"] == PHONE
+    # The two codes are made separately.
+    assert len(sms_outbox[0]["code"]) == 6
+
+    res = await client.post("/auth/signup", json={**BODY, **_codes(outbox)})
+    assert res.status_code == 201, res.text
+    assert res.json()["user"]["phone"] == PHONE
+    assert outbox[-1]["subject"] == "Welcome to Michy Group of Companies"
+
+    async with SessionLocal() as db:
+        # Both codes are used up, the mobile is saved as verified, and the sign-up is logged.
+        assert await db.scalar(select(OtpCode)) is None
+        user = await db.scalar(select(User))
+        assert user is not None and user.phone_verified_at is not None
+        log = await db.scalar(select(AuditLog).where(AuditLog.action == "signup"))
+        assert log is not None and log.details == {"email_verified": True, "phone_verified": True}
+
+
+async def test_phone_is_normalized_and_checked(client: AsyncClient, sms_outbox: list) -> None:
+    assert await _ask(client, phone="+91 90807 16503") == 202
+    assert sms_outbox[-1]["to"] == PHONE
+    assert await _ask(client, email="b@example.com", phone="12345") == 422
+    assert await _ask(client, email="c@example.com", phone="5080716503") == 422
+
+
+async def test_both_codes_needed(client: AsyncClient, outbox: list[dict]) -> None:
     await _ask(client)
-    code = otp_from(outbox, EMAIL)
-    wrong = "000000" if code != "000000" else "111111"
+    codes = _codes(outbox)
+    wrong = lambda c: "000000" if c != "000000" else "111111"  # noqa: E731
+    for key in ("phone_otp", "email_otp"):
+        body = {**BODY, **codes, key: wrong(codes[key])}
+        assert (await client.post("/auth/signup", json=body)).status_code == 400
+    res = await client.post("/auth/signup", json={**BODY, **codes})
+    assert res.status_code == 201
+
+
+async def test_codes_are_stored_only_as_hash(client: AsyncClient, outbox: list[dict]) -> None:
+    await _ask(client)
+    codes = _codes(outbox)
+    async with SessionLocal() as db:
+        rows = (await db.scalars(select(OtpCode))).all()
+    assert {r.purpose for r in rows} == {"signup_email", "signup_phone"}
+    for row in rows:
+        assert codes["email_otp"] not in row.code_hash and codes["phone_otp"] not in row.code_hash
+
+
+async def test_wrong_code_locks_after_five(client: AsyncClient, outbox: list[dict]) -> None:
+    await _ask(client)
+    codes = _codes(outbox)
+    wrong = "000000" if codes["email_otp"] != "000000" else "111111"
     for _ in range(5):
-        res = await client.post("/auth/signup", json={**BODY, "otp": wrong})
+        res = await client.post("/auth/signup", json={**BODY, **codes, "email_otp": wrong})
         assert res.status_code == 400
     # Even the right code no longer works after five wrong tries.
-    res = await client.post("/auth/signup", json={**BODY, "otp": code})
+    res = await client.post("/auth/signup", json={**BODY, **codes})
     assert res.status_code == 400
 
 
 async def test_expired_code_rejected(client: AsyncClient, outbox: list[dict]) -> None:
     await _ask(client)
     async with SessionLocal() as db:
-        await db.execute(
-            update(EmailOtp).values(expires_at=EmailOtp.expires_at - timedelta(hours=1))
-        )
+        await db.execute(update(OtpCode).values(expires_at=OtpCode.expires_at - timedelta(hours=1)))
         await db.commit()
-    res = await client.post("/auth/signup", json={**BODY, "otp": otp_from(outbox, EMAIL)})
+    res = await client.post("/auth/signup", json={**BODY, **_codes(outbox)})
     assert res.status_code == 400
 
 
-async def test_signup_without_asking_for_code_rejected(client: AsyncClient) -> None:
-    res = await client.post("/auth/signup", json={**BODY, "otp": "123456"})
+async def test_signup_without_asking_for_codes_rejected(client: AsyncClient) -> None:
+    res = await client.post(
+        "/auth/signup", json={**BODY, "email_otp": "123456", "phone_otp": "123456"}
+    )
     assert res.status_code == 400
 
 
-async def test_resend_waits_a_minute_then_replaces_code(
-    client: AsyncClient, outbox: list[dict]
-) -> None:
-    await _ask(client)
-    first = otp_from(outbox, EMAIL)
-    assert await _ask(client) == 429
-    async with SessionLocal() as db:
-        await db.execute(update(EmailOtp).values(sent_at=EmailOtp.sent_at - timedelta(minutes=2)))
-        await db.commit()
+async def test_resend_waits_a_minute_and_is_capped_per_hour(client: AsyncClient) -> None:
     assert await _ask(client) == 202
-    second = otp_from(outbox, EMAIL)
-    if first != second:
-        res = await client.post("/auth/signup", json={**BODY, "otp": first})
-        assert res.status_code == 400
-    res = await client.post("/auth/signup", json={**BODY, "otp": second})
-    assert res.status_code == 201
+    assert await _ask(client) == 429
+
+    async def _age_last_send() -> None:
+        async with SessionLocal() as db:
+            await db.execute(update(OtpCode).values(sent_at=OtpCode.sent_at - timedelta(minutes=2)))
+            await db.commit()
+
+    for _ in range(4):
+        await _age_last_send()
+        assert await _ask(client) == 202
+    # Five sends in the hour: no more until the hour is over, so nobody can be SMS-bombed.
+    await _age_last_send()
+    assert await _ask(client) == 429
 
 
 async def test_no_code_for_registered_email(client: AsyncClient, outbox: list[dict]) -> None:

@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     BREVO_API_KEY: str = ""
     MAIL_FROM_EMAIL: str = "noreply@michyconnect.in"
     MAIL_FROM_NAME: str = "Michy Group of Companies"
+    # MSG91 sends the SMS codes (login, sign-up, password reset). Without a key, SMS are only
+    # logged. The template is DLT-approved (header MICHYR); its text cannot change without a
+    # new DLT approval, so the code stays 6 digits and valid for 10 minutes.
+    MSG91_AUTH_KEY: str = ""
+    MSG91_OTP_TEMPLATE_ID: str = "6b2f7353065130f93d0d1ed2"
 
     @field_validator("DATABASE_URL", "JWT_SECRET")
     @classmethod

@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Alert, Button, Form, Input } from 'antd'
-import { ArrowLeftOutlined, BankOutlined, LockOutlined, MailOutlined, UserOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, BankOutlined, LockOutlined, MailOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons'
 import AuthLayout from '../../components/AuthLayout'
 import { useSignup, useSignupOtp } from '../../hooks/queries/auth'
 import { useResendTimer } from '../../hooks/useResendTimer'
 import { errorMessage } from '../../services/apiError'
 import type { SignupRequest } from '../../types/auth'
+import { cleanMobile, mobileRules } from '../../utils/mobile'
 
-type Details = Omit<SignupRequest, 'otp'>
+type Details = Omit<SignupRequest, 'email_otp' | 'phone_otp'>
 type SignupForm = Details & { confirm: string }
 
 export default function Signup() {
@@ -16,33 +17,39 @@ export default function Signup() {
   const sendOtp = useSignupOtp()
   const navigate = useNavigate()
   const [details, setDetails] = useState<Details | null>(null)
-  const [otp, setOtp] = useState('')
+  const [emailOtp, setEmailOtp] = useState('')
+  const [phoneOtp, setPhoneOtp] = useState('')
   const { waitSeconds, start: startTimer } = useResendTimer()
 
   const askCode = (d: Details) =>
     sendOtp.mutate(
-      { email: d.email, full_name: d.full_name },
+      { email: d.email, phone: d.phone, full_name: d.full_name },
       {
         onSuccess: (res) => {
           setDetails(d)
-          setOtp('')
+          setEmailOtp('')
+          setPhoneOtp('')
           signup.reset()
           startTimer(res.resend_after_seconds)
         },
       },
     )
 
-  const onDetails = ({ account_name, full_name, email, password }: SignupForm) => askCode({ account_name, full_name, email, password })
+  const onDetails = ({ account_name, full_name, email, phone, password }: SignupForm) => askCode({ account_name, full_name, email, phone, password })
 
-  const verify = () => details && signup.mutate({ ...details, otp }, { onSuccess: () => navigate('/', { replace: true }) })
+  const verify = () => details && signup.mutate({ ...details, email_otp: emailOtp, phone_otp: phoneOtp }, { onSuccess: () => navigate('/', { replace: true }) })
 
   const step = details ? 'otp' : 'details'
   const error = step === 'otp' ? (signup.error ?? sendOtp.error) : sendOtp.error
 
   return (
     <AuthLayout
-      title={step === 'otp' ? 'Check your email' : 'Create your organisation'}
-      subtitle={step === 'otp' ? `We sent a 6-digit code to ${details?.email}. It works for 10 minutes.` : "Set up your group of companies. You'll be its Super Admin."}
+      title={step === 'otp' ? 'Check your email and SMS' : 'Create your organisation'}
+      subtitle={
+        step === 'otp'
+          ? `We sent one code to ${details?.email} and one code by SMS to +91 ${details?.phone}. They work for 10 minutes.`
+          : "Set up your group of companies. You'll be its Super Admin."
+      }
     >
       {error && <Alert type="error" showIcon title={errorMessage(error)} style={{ marginBottom: 20 }} />}
 
@@ -68,6 +75,9 @@ export default function Signup() {
         <Form.Item label="Work email" name="email" rules={[{ required: true, type: 'email', message: 'Enter a valid email' }]}>
           <Input prefix={<MailOutlined className="faint" />} placeholder="name@michy.in" autoComplete="email" />
         </Form.Item>
+        <Form.Item label="Mobile number" name="phone" rules={mobileRules} normalize={cleanMobile} extra="Every login needs a code sent to this mobile by SMS.">
+          <Input prefix={<MobileOutlined className="faint" />} addonBefore="+91" placeholder="10-digit mobile number" inputMode="numeric" maxLength={10} autoComplete="tel-national" />
+        </Form.Item>
         <Form.Item label="Password" name="password" rules={[{ required: true, min: 8, message: 'Use at least 8 characters' }]}>
           <Input.Password prefix={<LockOutlined className="faint" />} placeholder="At least 8 characters" autoComplete="new-password" />
         </Form.Item>
@@ -86,19 +96,21 @@ export default function Signup() {
           <Input.Password prefix={<LockOutlined className="faint" />} placeholder="Type it again" autoComplete="new-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" block size="large" loading={sendOtp.isPending} style={{ height: 50, fontSize: 16, marginTop: 4 }}>
-          Send code to my email
+          Send codes
         </Button>
       </Form>
 
       {step === 'otp' && details && (
         <div>
-          <div style={{ fontWeight: 600, marginBottom: 10 }}>Enter the code</div>
-          <Input.OTP length={6} size="large" value={otp} onChange={setOtp} disabled={signup.isPending} formatter={(v) => v.replace(/\D/g, '')} autoFocus />
+          <div style={{ fontWeight: 600, marginBottom: 10 }}>Code from your email</div>
+          <Input.OTP length={6} size="large" value={emailOtp} onChange={setEmailOtp} disabled={signup.isPending} formatter={(v) => v.replace(/\D/g, '')} autoFocus />
+          <div style={{ fontWeight: 600, margin: '20px 0 10px' }}>Code from SMS</div>
+          <Input.OTP length={6} size="large" value={phoneOtp} onChange={setPhoneOtp} disabled={signup.isPending} formatter={(v) => v.replace(/\D/g, '')} />
           <Button
             type="primary"
             block
             size="large"
-            disabled={otp.length !== 6}
+            disabled={emailOtp.length !== 6 || phoneOtp.length !== 6}
             loading={signup.isPending}
             onClick={verify}
             style={{ height: 50, fontSize: 16, marginTop: 24 }}
@@ -110,11 +122,11 @@ export default function Signup() {
               Change details
             </Button>
             <Button type="link" style={{ padding: 0 }} onClick={() => askCode(details)} loading={sendOtp.isPending} disabled={waitSeconds > 0 || signup.isPending}>
-              {waitSeconds > 0 ? `Resend code in ${waitSeconds}s` : 'Resend code'}
+              {waitSeconds > 0 ? `Resend codes in ${waitSeconds}s` : 'Resend codes'}
             </Button>
           </div>
           <p className="muted" style={{ marginTop: 16, fontSize: 13 }}>
-            Can't find it? Check your spam folder.
+            Can't find the mail? Check your spam folder.
           </p>
         </div>
       )}

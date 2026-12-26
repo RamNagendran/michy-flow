@@ -6,7 +6,7 @@ from app.auth.permissions import SystemPermission
 from app.core.rate_limit import limiter
 from app.core.security import decode_token
 from app.models import User
-from tests.conftest import bearer, signup
+from tests.conftest import bearer, login, signup
 
 
 async def test_signup_creates_account_super_admin_and_tokens(client: AsyncClient) -> None:
@@ -33,7 +33,9 @@ async def test_signup_duplicate_email_conflicts(client: AsyncClient) -> None:
             "full_name": "X",
             "email": "PRIYA@example.com",
             "password": "another-password",
-            "otp": "000000",
+            "phone": "9876543210",
+            "email_otp": "000000",
+            "phone_otp": "000000",
         },
     )
     assert res.status_code == 409
@@ -49,11 +51,7 @@ async def test_signup_rejects_short_password(client: AsyncClient) -> None:
 
 async def test_login_and_me(client: AsyncClient) -> None:
     await signup(client)
-    res = await client.post(
-        "/auth/login", json={"email": "priya@example.com", "password": "correct-horse-battery"}
-    )
-    assert res.status_code == 200
-    token = res.json()["access_token"]
+    token = (await login(client, "priya@example.com", "correct-horse-battery"))["access_token"]
     me = await client.get("/auth/me", headers=bearer(token))
     assert me.status_code == 200
     assert me.json()["email"] == "priya@example.com"
@@ -110,11 +108,8 @@ async def test_change_password(client: AsyncClient) -> None:
     old = await client.post(
         "/auth/login", json={"email": "priya@example.com", "password": "correct-horse-battery"}
     )
-    new = await client.post(
-        "/auth/login", json={"email": "priya@example.com", "password": "brand-new-password"}
-    )
     assert old.status_code == 401
-    assert new.status_code == 200
+    assert await login(client, "priya@example.com", "brand-new-password")
 
 
 async def test_require_system_permission() -> None:
@@ -161,7 +156,9 @@ async def test_signup_can_be_closed(client: AsyncClient) -> None:
                 "full_name": "B",
                 "email": "a@example.com",
                 "password": "long-enough",
-                "otp": "000000",
+                "phone": "9876543210",
+                "email_otp": "000000",
+                "phone_otp": "000000",
             },
         )
     finally:

@@ -1,6 +1,8 @@
 from httpx import AsyncClient
 
-from tests.conftest import bearer, create_company, create_user, login_new_user, signup
+from tests.conftest import bearer, create_company, create_user, login, login_new_user, signup
+
+_CODES = {"phone": "9876500000", "email_otp": "000000", "phone_otp": "000000"}
 
 
 async def _setup(client: AsyncClient) -> tuple[str, dict, dict]:
@@ -19,10 +21,8 @@ async def test_new_user_must_change_temporary_password(client: AsyncClient) -> N
     assert created["user"]["must_change_password"] is True
     assert len(created["temporary_password"]) >= 12
 
-    res = await client.post(
-        "/auth/login", json={"email": "ops@example.com", "password": created["temporary_password"]}
-    )
-    token = res.json()["access_token"]
+    tokens = await login(client, "ops@example.com", created["temporary_password"])
+    token = tokens["access_token"]
     # Everything except /auth/me and change-password is blocked until a new password is set.
     blocked = await client.get("/companies", headers=bearer(token))
     assert blocked.status_code == 403
@@ -44,7 +44,7 @@ async def test_access_must_be_global_or_company(client: AsyncClient) -> None:
         {"memberships": [{"company_id": a["id"], "role": "owner"}]},
     ]
     for access in cases:
-        body = {"email": "x@example.com", "full_name": "X", "otp": "000000", **access}
+        body = {"email": "x@example.com", "full_name": "X", **_CODES, **access}
         res = await client.post("/users", json=body, headers=bearer(admin))
         assert res.status_code == 422, access
 
@@ -58,7 +58,7 @@ async def test_cannot_grant_companies_of_another_account(client: AsyncClient) ->
         json={
             "email": "x@example.com",
             "full_name": "X",
-            "otp": "000000",
+            **_CODES,
             "memberships": [{"company_id": foreign["id"], "role": "manager"}],
         },
         headers=bearer(admin),
@@ -75,7 +75,7 @@ async def test_duplicate_email_conflicts(client: AsyncClient) -> None:
             "email": "PRIYA@example.com",
             "full_name": "Dup",
             "global_role": "ceo",
-            "otp": "000000",
+            **_CODES,
         },
         headers=bearer(admin),
     )
@@ -90,7 +90,7 @@ async def test_a_deactivated_users_email_can_be_used_again(client: AsyncClient) 
     # While the first is active, the email cannot be given to anyone else.
     res = await client.post(
         "/users/otp",
-        json={"email": "OPS@example.com", "full_name": "Two"},
+        json={"email": "OPS@example.com", "phone": "9876500000", "full_name": "Two"},
         headers=bearer(admin),
     )
     assert res.status_code == 409
@@ -235,7 +235,7 @@ async def test_only_super_admin_manages_users(client: AsyncClient) -> None:
             "email": "x@example.com",
             "full_name": "X",
             "global_role": "super_admin",
-            "otp": "000000",
+            **_CODES,
         },
         headers=bearer(company_admin),
     )
@@ -262,7 +262,7 @@ async def test_the_admin_role_cannot_be_given(client: AsyncClient) -> None:
         json={
             "email": "x@example.com",
             "full_name": "X",
-            "otp": "000000",
+            **_CODES,
             "memberships": [{"company_id": a["id"], "role": "admin"}],
         },
         headers=bearer(admin),

@@ -2,7 +2,7 @@
 
 from httpx import AsyncClient
 
-from tests.conftest import bearer, create_user, login_new_user
+from tests.conftest import bearer, create_user, login, login_new_user
 from tests.entry_helpers import Team, production, purchase, sale, team
 
 
@@ -53,10 +53,7 @@ async def test_taking_a_duty_away_hides_entries_of_that_kind(client: AsyncClient
         headers=bearer(t.super_admin),
     )
     assert res.status_code == 200, res.text
-    login = await client.post(
-        "/auth/login", json={"email": "limited@example.com", "password": "a-proper-password"}
-    )
-    h = bearer(login.json()["access_token"])
+    h = bearer((await login(client, "limited@example.com", "a-proper-password"))["access_token"])
 
     assert (await client.get("/entries", headers=h)).json()["total"] == 0
     detail = await client.get(t.url(f"/entries/purchase/{entry['id']}"), headers=h)

@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.auth.permissions import CompanyPermission, SystemPermission
+from app.core.phone import normalize_mobile
 from app.models.enums import CompanyRole, Duty, GlobalRole
 from app.schemas.company import CompanyBrief, CompanyRead
 
@@ -12,6 +13,13 @@ def _check_password(value: str) -> str:
     if len(value.encode()) > 72:
         raise ValueError("password must be at most 72 bytes")
     return value
+
+
+def _check_mobile(value: str) -> str:
+    return normalize_mobile(value)
+
+
+_CODE_PATTERN = r"^\d{6}$"
 
 
 class AccountRead(BaseModel):
@@ -91,6 +99,7 @@ class UserBase(BaseModel):
     id: int
     email: EmailStr
     full_name: str
+    phone: str | None
     global_role: GlobalRole | None
     is_active: bool
     must_change_password: bool
@@ -115,9 +124,13 @@ class UserAdminRead(UserBase):
 
 class UserCreate(AccessInput):
     email: EmailStr
+    phone: str = Field(max_length=20)
     full_name: str = Field(min_length=1, max_length=200)
-    # The 6-digit code mailed to the person by POST /users/otp.
-    otp: str = Field(pattern=r"^\d{6}$")
+    # The two 6-digit codes sent by POST /users/otp: one mailed, one by SMS.
+    email_otp: str = Field(pattern=_CODE_PATTERN)
+    phone_otp: str = Field(pattern=_CODE_PATTERN)
+
+    _phone = field_validator("phone")(_check_mobile)
 
     @field_validator("full_name")
     @classmethod
@@ -127,7 +140,10 @@ class UserCreate(AccessInput):
 
 class UserOtpRequest(BaseModel):
     email: EmailStr
+    phone: str = Field(max_length=20)
     full_name: str = Field(default="", max_length=200)
+
+    _phone = field_validator("phone")(_check_mobile)
 
 
 class UserUpdate(BaseModel):
@@ -149,8 +165,11 @@ class UserWithPassword(BaseModel):
 
 class SignupOtpRequest(BaseModel):
     email: EmailStr
+    phone: str = Field(max_length=20)
     # Only to greet them by name in the mail.
     full_name: str = Field(default="", max_length=200)
+
+    _phone = field_validator("phone")(_check_mobile)
 
 
 class SignupOtpResponse(BaseModel):
@@ -162,16 +181,58 @@ class SignupRequest(BaseModel):
     account_name: str = Field(min_length=1, max_length=200)
     full_name: str = Field(min_length=1, max_length=200)
     email: EmailStr
+    phone: str = Field(max_length=20)
     password: str = Field(min_length=8)
-    # The 6-digit code mailed by /auth/signup/otp.
-    otp: str = Field(pattern=r"^\d{6}$")
+    # The two 6-digit codes sent by /auth/signup/otp: one mailed, one by SMS.
+    email_otp: str = Field(pattern=_CODE_PATTERN)
+    phone_otp: str = Field(pattern=_CODE_PATTERN)
 
     _password = field_validator("password")(_check_password)
+    _phone = field_validator("phone")(_check_mobile)
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)
+
+
+class LoginChallenge(BaseModel):
+    """The password was right; the login finishes with an SMS code.
+    needs_phone: this person has no mobile yet and must add one (verified by the same code)."""
+
+    ticket: str
+    needs_phone: bool
+    phone_masked: str | None
+    expires_in_minutes: int
+    resend_after_seconds: int
+
+
+class LoginSendCode(BaseModel):
+    ticket: str = Field(max_length=2048)
+    # Only when needs_phone: the mobile number to add. Ignored otherwise.
+    phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("phone")
+    @classmethod
+    def _mobile(cls, value: str | None) -> str | None:
+        return normalize_mobile(value) if value else None
+
+
+class LoginVerify(LoginSendCode):
+    otp: str = Field(pattern=_CODE_PATTERN)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    email_otp: str = Field(pattern=_CODE_PATTERN)
+    phone_otp: str = Field(pattern=_CODE_PATTERN)
+    new_password: str = Field(min_length=8)
+
+    _password = field_validator("new_password")(_check_password)
 
 
 class RefreshRequest(BaseModel):

@@ -77,6 +77,8 @@ interface UserBase {
   id: number
   email: string
   full_name: string
+  /** 10-digit mobile; login codes go here by SMS. null only for people made before mobile login. */
+  phone: string | null
   global_role: GlobalRole | null
   is_active: boolean
   must_change_password: boolean
@@ -116,8 +118,12 @@ export interface AccessInput {
 
 export interface UserCreateRequest extends AccessInput {
   email: string
+  phone: string
   full_name: string
-  otp: string
+  /** The code mailed to the person. */
+  email_otp: string
+  /** The code sent to the person's mobile by SMS. */
+  phone_otp: string
 }
 
 export interface UserUpdateRequest {
@@ -177,13 +183,46 @@ export interface SignupRequest {
   account_name: string
   full_name: string
   email: string
+  phone: string
   password: string
-  otp: string
+  email_otp: string
+  phone_otp: string
 }
 
 export interface SignupOtpRequest {
   email: string
+  phone: string
   full_name: string
+}
+
+/** Password was right; the login finishes with an SMS code. needs_phone: no mobile yet, ask for one first. */
+export interface LoginChallenge {
+  ticket: string
+  needs_phone: boolean
+  phone_masked: string | null
+  expires_in_minutes: number
+  resend_after_seconds: number
+}
+
+export interface LoginSendCodeRequest {
+  ticket: string
+  /** Only when needs_phone: the mobile number being added. */
+  phone?: string
+}
+
+export interface LoginVerifyRequest extends LoginSendCodeRequest {
+  otp: string
+}
+
+export interface ForgotPasswordRequest {
+  email: string
+}
+
+export interface ResetPasswordRequest {
+  email: string
+  email_otp: string
+  phone_otp: string
+  new_password: string
 }
 
 export interface SignupOtpResponse {

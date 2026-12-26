@@ -75,6 +75,7 @@ async def build_user_read(db: AsyncSession, user: User) -> UserRead:
         account=AccountRead.model_validate(user.account),
         email=user.email,
         full_name=user.full_name,
+        phone=user.phone,
         global_role=user.global_role,
         is_active=user.is_active,
         must_change_password=user.must_change_password,

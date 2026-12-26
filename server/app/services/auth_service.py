@@ -19,6 +19,7 @@ from app.models.enums import GlobalRole
 from app.schemas.user import SignupRequest, TokenResponse
 from app.services import audit_service, catalog_service, otp_service
 from app.services.access_service import build_user_read
+from app.services.otp_service import Purpose
 
 
 class InvalidCredentialsError(Exception):
@@ -59,25 +60,32 @@ async def email_in_use(db: AsyncSession, email: str) -> bool:
     return await db.scalar(query.limit(1)) is not None
 
 
-async def request_signup_otp(db: AsyncSession, email: str) -> str:
-    """Make a sign-up code for an email that has no account yet. Returns the code to mail."""
+async def request_signup_otp(db: AsyncSession, email: str, phone: str) -> tuple[str, str]:
+    """Make the two sign-up codes for an email that has no account yet: one to mail, one to SMS.
+    Returns (email code, phone code)."""
     email = normalize_email(email)
     if await email_in_use(db, email):
         raise EmailAlreadyRegisteredError
-    return await otp_service.issue(db, email)
+    email_code, phone_code = await otp_service.issue_many(
+        db, (Purpose.SIGNUP_EMAIL, email), (Purpose.SIGNUP_PHONE, phone)
+    )
+    return email_code, phone_code
 
 
 async def signup(db: AsyncSession, data: SignupRequest, request: Request | None = None) -> User:
     """Create a new organisation (account) with the signing-up person as its Super Admin.
-    The mailed code must be right; it is used up in the same transaction as the account."""
+    Both codes (mail and SMS) must be right; they are used up in the same transaction."""
     email = normalize_email(data.email)
     if await email_in_use(db, email):
         raise EmailAlreadyRegisteredError
-    await otp_service.check(db, email, data.otp)
+    await otp_service.check(db, Purpose.SIGNUP_EMAIL, email, data.email_otp)
+    await otp_service.check(db, Purpose.SIGNUP_PHONE, data.phone, data.phone_otp)
     account = Account(name=data.account_name.strip())
     user = User(
         account=account,
         email=email,
+        phone=data.phone,
+        phone_verified_at=datetime.now(UTC),
         full_name=data.full_name.strip(),
         password_hash=hash_password(data.password),
         global_role=GlobalRole.SUPER_ADMIN,
@@ -89,7 +97,8 @@ async def signup(db: AsyncSession, data: SignupRequest, request: Request | None 
         await db.rollback()
         log_db_conflict(exc, "email_registered")
         raise EmailAlreadyRegisteredError from exc
-    await otp_service.consume(db, email)
+    await otp_service.consume(db, Purpose.SIGNUP_EMAIL, email)
+    await otp_service.consume(db, Purpose.SIGNUP_PHONE, data.phone)
     catalog_service.seed(db, account.id)
     audit_service.record(
         db,
@@ -98,7 +107,7 @@ async def signup(db: AsyncSession, data: SignupRequest, request: Request | None 
         action="signup",
         entity_type="account",
         entity_id=account.id,
-        details={"email_verified": True},
+        details={"email_verified": True, "phone_verified": True},
         request=request,
     )
     await db.commit()
@@ -106,9 +115,11 @@ async def signup(db: AsyncSession, data: SignupRequest, request: Request | None 
     return user
 
 
-async def authenticate(
+async def check_password(
     db: AsyncSession, email: str, password: str, request: Request | None = None
 ) -> User:
+    """First login step. Only checks the password; the login finishes after the SMS code
+    (login_service), which is when last_login_at and the "login" log entry are written."""
     user = await get_by_email(db, email)
     # verify_password runs even when the user is missing, so timing doesn't reveal the email.
     password_ok = verify_password(password, user.password_hash if user else None)
@@ -125,18 +136,6 @@ async def authenticate(
             )
             await db.commit()
         raise InvalidCredentialsError
-    user.last_login_at = datetime.now(UTC)
-    audit_service.record(
-        db,
-        account_id=user.account_id,
-        actor=user,
-        action="login",
-        entity_type="user",
-        entity_id=user.id,
-        request=request,
-    )
-    await db.commit()
-    await db.refresh(user, ["account", "memberships"])
     return user
 
 
