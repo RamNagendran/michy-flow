@@ -92,3 +92,13 @@ async def test_code_goes_to_the_new_number_and_verifies_it(client: AsyncClient) 
     async with SessionLocal() as db:
         user = await db.get(User, user_id)
     assert user is not None and user.phone_verified_at is not None
+
+
+async def test_super_admin_turns_own_code_on_and_off(client: AsyncClient) -> None:
+    admin = (await signup(client))["access_token"]
+    me = (await client.get("/auth/me", headers=bearer(admin))).json()
+    for value in (True, False):
+        res = await client.patch(
+            f"/users/{me['id']}", json={"login_otp_required": value}, headers=bearer(admin)
+        )
+        assert res.status_code == 200 and res.json()["login_otp_required"] is value

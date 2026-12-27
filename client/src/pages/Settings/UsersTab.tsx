@@ -159,22 +159,26 @@ export default function UsersTab() {
     ) : (
       <Tag color="success">Active</Tag>
     )
+  const isSuperAdmin = me?.global_role === 'super_admin'
+  const otpItem = (u: ManagedUser) =>
+    u.login_otp_required ? { key: 'otp', icon: <UnlockOutlined />, label: 'Turn off SMS code at login' } : { key: 'otp', icon: <LockOutlined />, label: 'Turn on SMS code at login' }
   const userActions = (u: ManagedUser) =>
-    // Your own access is changed by another Super Admin, so you cannot lock yourself out.
-    u.id === me?.id ? null : (
+    // Your own access is changed by another Super Admin, so you cannot lock yourself out. Only the SMS code at login is yours to change, as Super Admin.
+    u.id === me?.id && !isSuperAdmin ? null : (
       <Dropdown
         trigger={['click']}
         menu={{
-          items: [
-            { key: 'access', icon: <SafetyOutlined />, label: 'Change access' },
-            { key: 'mobile', icon: <MobileOutlined />, label: 'Edit mobile number' },
-            u.login_otp_required
-              ? { key: 'otp', icon: <UnlockOutlined />, label: 'Turn off SMS code at login' }
-              : { key: 'otp', icon: <LockOutlined />, label: 'Turn on SMS code at login' },
-            { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
-            { type: 'divider' },
-            u.is_active ? { key: 'active', icon: <StopOutlined />, label: 'Deactivate', danger: true } : { key: 'active', icon: <CheckCircleOutlined />, label: 'Re-activate' },
-          ],
+          items:
+            u.id === me?.id
+              ? [otpItem(u)]
+              : [
+                  { key: 'access', icon: <SafetyOutlined />, label: 'Change access' },
+                  { key: 'mobile', icon: <MobileOutlined />, label: 'Edit mobile number' },
+                  ...(isSuperAdmin ? [otpItem(u)] : []),
+                  { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
+                  { type: 'divider' as const },
+                  u.is_active ? { key: 'active', icon: <StopOutlined />, label: 'Deactivate', danger: true } : { key: 'active', icon: <CheckCircleOutlined />, label: 'Re-activate' },
+                ],
           onClick: ({ key }) => {
             if (key === 'access') setEditing(u)
             else if (key === 'mobile') setEditingMobile(u)
