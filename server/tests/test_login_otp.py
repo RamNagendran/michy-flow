@@ -165,3 +165,22 @@ async def test_saved_mobile_cannot_be_swapped_at_login(client: AsyncClient) -> N
     res = await _verify(client, ticket, code, phone="9123456780")
     assert res.status_code == 200
     assert res.json()["user"]["phone"] == PHONE
+
+
+async def test_old_user_with_code_off_adds_mobile_and_code_turns_on(
+    client: AsyncClient, sms_outbox: list
+) -> None:
+    await signup(client)  # SMS code off
+    async with SessionLocal() as db:
+        await db.execute(update(User).values(phone=None, phone_verified_at=None))
+        await db.commit()
+    body = await _start(client)
+    assert body["session"] is None and body["needs_phone"] is True
+    await client.post(
+        "/auth/login/send-code", json={"ticket": body["ticket"], "phone": "9080716503"}
+    )
+    res = await _verify(client, body["ticket"], sms_code("9080716503"), phone="9080716503")
+    assert res.status_code == 200
+    assert res.json()["user"]["login_otp_required"] is True
+    # From now on the code is asked every login.
+    assert (await _start(client))["session"] is None

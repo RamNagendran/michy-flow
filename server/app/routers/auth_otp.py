@@ -77,7 +77,8 @@ async def login(
         user = await auth_service.check_password(db, data.email, data.password, request)
     except auth_service.InvalidCredentialsError as exc:
         raise _INVALID_CREDENTIALS from exc
-    if not user.login_otp_required:
+    # People made before mobile numbers must add and verify one first, whatever the setting.
+    if user.phone and not user.login_otp_required:
         user = await login_service.sign_in_without_code(db, user, request)
         return LoginChallenge(session=await auth_service.issue_tokens(db, user))
     ticket = login_service.make_ticket(user)

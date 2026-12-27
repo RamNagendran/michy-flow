@@ -110,6 +110,10 @@ async def verify(
     if not user.phone:
         user.phone = phone
         details["mobile_added"] = mask_mobile(phone)
+        # Adding the mobile at login turns the SMS code on for them from now on.
+        if not user.login_otp_required:
+            user.login_otp_required = True
+            details["login_code_turned_on"] = True
     # The right code proves this number, also one an admin typed in.
     user.phone_verified_at = datetime.now(UTC)
     user.last_login_at = datetime.now(UTC)

@@ -133,9 +133,17 @@ async def request_otp(
     return email_code, phone_code
 
 
+def _only_super_admin_sets_login_code(actor: User, value: bool | None) -> None:
+    """Only a Super Admin turns the SMS code at login on or off, for anyone, themselves too."""
+    if value is not None and actor.global_role != GlobalRole.SUPER_ADMIN:
+        raise ForbiddenError("Only a Super Admin can turn the SMS code at login on or off")
+
+
 async def create(
     db: AsyncSession, actor: User, data: UserCreate, request: Request | None = None
 ) -> tuple[User, str]:
+    if data.login_otp_required:
+        _only_super_admin_sets_login_code(actor, True)
     await _check_companies(db, actor.account_id, data.memberships)
     email = normalize_email(data.email)
     if await email_in_use(db, email):
@@ -192,6 +200,7 @@ async def create(
 async def update(
     db: AsyncSession, actor: User, user_id: int, data: UserUpdate, request: Request | None = None
 ) -> User:
+    _only_super_admin_sets_login_code(actor, data.login_otp_required)
     user = await get_in_account(db, actor.account_id, user_id)
     changes = {
         k: v

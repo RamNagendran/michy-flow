@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Button, Checkbox, Form, Input, Modal, Segmented, Select, Switch } from 'antd'
 import { DeleteOutlined, MailOutlined, PlusOutlined } from '@ant-design/icons'
 import { useCreateUser, useSendUserOtp, useSetUserAccess } from '../../hooks/queries/users'
+import { useAuth } from '../../hooks/useAuth'
 import { useResendTimer } from '../../hooks/useResendTimer'
 import { errorMessage } from '../../services/apiError'
 import type { Company, CompanyRole, Duty, GlobalRole, ManagedUser, MembershipInput, UserWithPassword } from '../../types/auth'
@@ -44,6 +45,8 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
   const create = useCreateUser()
   const setAccess = useSetUserAccess()
   const sendOtp = useSendUserOtp()
+  // Only a Super Admin turns the SMS code at login on or off.
+  const isSuperAdmin = useAuth().globalRole === 'super_admin'
   const editing = !!user
   // A new person must prove the email and mobile are theirs: we mail one code and SMS another, they read both out to you.
   const email = (Form.useWatch('email', form) ?? '').trim().toLowerCase()
@@ -67,7 +70,7 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
       memberships: v.level === 'company' ? v.memberships.map((m) => ({ ...m, duties: m.role === 'operator' ? m.duties : [] })) : [],
     }
     if (user) setAccess.mutate({ id: user.id, body: access }, { onSuccess: onClose })
-    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone, email_otp: emailOtp, phone_otp: phoneOtp, login_otp_required: !!v.login_otp_required }, { onSuccess: onCreated })
+    else if (codeSent) create.mutate({ ...access, full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone, email_otp: emailOtp, phone_otp: phoneOtp, login_otp_required: isSuperAdmin && !!v.login_otp_required }, { onSuccess: onCreated })
     else sendCode(v)
   }
 
@@ -118,9 +121,11 @@ export default function UserFormModal({ user, companies, onClose, onCreated }: P
             <Form.Item label="Mobile number" name="phone" rules={mobileRules} normalize={cleanMobile}>
               <Input addonBefore="+91" placeholder="10-digit mobile number" inputMode="numeric" maxLength={10} autoComplete="off" />
             </Form.Item>
-            <Form.Item name="login_otp_required" valuePropName="checked" label="SMS code at every login">
-              <Switch checkedChildren="On" unCheckedChildren="Off" />
-            </Form.Item>
+            {isSuperAdmin && (
+              <Form.Item name="login_otp_required" valuePropName="checked" label="SMS code at every login">
+                <Switch checkedChildren="On" unCheckedChildren="Off" />
+              </Form.Item>
+            )}
           </div>
         )}
 
